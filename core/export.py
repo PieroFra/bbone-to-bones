@@ -324,6 +324,145 @@ def export_rig(
     }
 
 
+def _action_paths(action):
+    """Ordered ``(data_path, array_index)`` pairs of every F-Curve of ``action``.
+
+    ``_action_fcurves`` (core/bake.py) already carries the explicit
+    4.2 / 5.x (Slotted Actions) fallback, so it is reused instead of a copy.
+    """
+    from .bake import _action_fcurves
+
+    return tuple(
+        (fcurve.data_path, fcurve.array_index)
+        for fcurve in _action_fcurves(action)
+    )
+
+
+def _iter_strip_actions(animation_data):
+    """Yield every action referenced by an NLA strip, in track order.
+
+    Muted tracks are included as well: the copy must own a duplicate of every
+    action it references, even the ones the bake never touches.
+    """
+    for track in animation_data.nla_tracks:
+        for strip in track.strips:
+            action = getattr(strip, "action", None)
+            if action is not None:
+                yield action
+
+
+def _copy_rig_animation(arm_obj, arm_copy, bake_all_actions):
+    """Duplicate every action the rig uses onto ``arm_copy``.
+
+    The active action and every NLA strip action are duplicated once, the NLA
+    tracks of the copy are rebuilt on the duplicates (same order, names, mute
+    flags, frame ranges and slots), and the duplicate of the active action is
+    assigned. The copy therefore never references an action of the user, and
+    the bake below can only write into duplicates.
+
+    Returns ``(action_copies, bake_targets)``: every duplicate created, and the
+    ordered subset to bake when ``bake_all_actions`` is set (active action
+    first, then the actions of the non-muted strips, like
+    ``collect_armature_actions`` without the file-wide scan).
+    """
+    from .bake import assign_armature_action
+
+    animation_data = arm_obj.animation_data
+    if animation_data is None:
+        return [], []
+    used = []
+    if animation_data.action is not None:
+        used.append(animation_data.action)
+    for action in _iter_strip_actions(animation_data):
+        if action not in used:
+            used.append(action)
+    if not used:
+        return [], []
+    copies = {action: action.copy() for action in used}
+
+    copy_data = arm_copy.animation_data
+    if copy_data is None:
+        copy_data = arm_copy.animation_data_create()
+    for track in list(copy_data.nla_tracks):
+        copy_data.nla_tracks.remove(track)
+    for track in animation_data.nla_tracks:
+        if not any(getattr(strip, "action", None) is not None for strip in track.strips):
+            continue
+        new_track = copy_data.nla_tracks.new()
+        new_track.name = track.name
+        new_track.mute = track.mute
+        for strip in track.strips:
+            action = getattr(strip, "action", None)
+            if action is None:
+                continue
+            action_copy = copies[action]
+            new_strip = new_track.strips.new(
+                strip.name, int(round(strip.frame_start)), action_copy
+            )
+            new_strip.frame_start = strip.frame_start
+            new_strip.frame_end = strip.frame_end
+            new_strip.action_frame_start = strip.action_frame_start
+            new_strip.action_frame_end = strip.action_frame_end
+            slot = getattr(strip, "action_slot", None)
+            if slot is not None:
+                # Slotted Actions (4.4+/5.x): match the copied slot by its
+                # stable ``identifier``, falling back to the original index.
+                original_slots = list(getattr(action, "slots", ()) or ())
+                copy_slots = list(getattr(action_copy, "slots", ()) or ())
+                matched = None
+                for candidate in copy_slots:
+                    if (
+                        getattr(candidate, "identifier", None)
+                        == getattr(slot, "identifier", None)
+                    ):
+                        matched = candidate
+                        break
+                if matched is None:
+                    try:
+                        matched = copy_slots[original_slots.index(slot)]
+                    except (ValueError, IndexError):
+                        matched = None
+                if matched is not None:
+                    try:
+                        new_strip.action_slot = matched
+                    except (TypeError, RuntimeError):
+                        pass
+
+    if animation_data.action is not None:
+        assign_armature_action(arm_copy, copies[animation_data.action])
+
+    bake_targets = []
+    if bake_all_actions:
+        if animation_data.action is not None:
+            bake_targets.append(copies[animation_data.action])
+        for track in animation_data.nla_tracks:
+            if track.mute:
+                continue
+            for strip in track.strips:
+                action = getattr(strip, "action", None)
+                if action is None:
+                    continue
+                action_copy = copies[action]
+                if action_copy not in bake_targets:
+                    bake_targets.append(action_copy)
+    return [copies[action] for action in used], bake_targets
+
+
+def _verify_original_actions_intact(snapshot):
+    """Raise when an original action gained, lost or changed an F-Curve path.
+
+    The closing check of the non-destructive contract: the ``data_path`` of
+    every action present in the file before the export must be identical
+    after it.
+    """
+    for action, paths in snapshot.items():
+        if _action_paths(action) != paths:
+            raise RuntimeError(
+                "export_copy modified the original action '{0}': the "
+                "non-destructive contract is broken".format(action.name)
+            )
+
+
 def export_copy(
     arm_obj,
     filepath,
@@ -343,23 +482,36 @@ def export_copy(
     max_influences=DEFAULT_MAX_INFLUENCES,
     disable_preserve_vol=True,
 ):
-    """Non-destructive one-click export: duplicate rig + meshes, convert, bake, export, clean up."""
+    """Non-destructive one-click export: duplicate rig + meshes, convert, bake, export, clean up.
+
+    Every action the rig uses (active action and NLA strip actions) is
+    duplicated by :func:`_copy_rig_animation` and the duplicates alone are
+    baked and exported: with ``bake_all_actions`` the bake runs once per
+    duplicate with ``bake_all_actions=False``, so it can never collect and
+    overwrite the actions of the user. Before returning, the ``data_path`` of
+    every action present in the file is compared with the state found on
+    entry, and any difference raises ``RuntimeError``. The cleanup removes
+    every temporary object, mesh, armature and action, and restores the
+    selection found on entry.
+    """
     from .bake import bake_segments_animation
     from .segments import convert_bbones_to_segments
     from .weights import transfer_bbone_weights
 
     scene = bpy.context.scene
+    view_layer = bpy.context.view_layer
     meshes = find_rigged_meshes(arm_obj) if mesh_objs is None else list(mesh_objs)
+    snapshot = {_action: _action_paths(_action) for _action in bpy.data.actions}
+
+    previous_active = view_layer.objects.active
+    previous_selection = [obj for obj in view_layer.objects if obj.select_get()]
+
     arm_copy = arm_obj.copy()
     arm_copy.data = arm_obj.data.copy()
     scene.collection.objects.link(arm_copy)
-
-    action_copy = None
-    if arm_obj.animation_data is not None and arm_obj.animation_data.action is not None:
-        action_copy = arm_obj.animation_data.action.copy()
-        if arm_copy.animation_data is None:
-            arm_copy.animation_data_create()
-        arm_copy.animation_data.action = action_copy
+    action_copies, bake_targets = _copy_rig_animation(
+        arm_obj, arm_copy, bake_all_actions
+    )
 
     mesh_copies = []
     for mesh_obj in meshes:
@@ -377,7 +529,14 @@ def export_copy(
     f_end = scene.frame_end if frame_end is None else int(frame_end)
 
     try:
-        bpy.context.view_layer.update()
+        view_layer.update()
+        # The bake must only ever see the copies selected: deselect everything
+        # else so the original rig can never receive baked keys.
+        for obj in view_layer.objects:
+            obj.select_set(False)
+        arm_copy.select_set(True)
+        view_layer.objects.active = arm_copy
+
         convert_bbones_to_segments(
             arm_copy,
             bone_names=bone_names,
@@ -391,15 +550,34 @@ def export_copy(
                 normalize_deform=normalize_deform,
                 remove_source_weights=remove_source_weights,
             )
-        bake_segments_animation(
-            arm_copy,
-            frame_start=f_start,
-            frame_end=f_end,
-            step=int(frame_step),
-            bone_names=bone_names,
-            remove_constraints=remove_constraints,
-            bake_all_actions=bake_all_actions,
-        )
+        actions_baked = []
+        if bake_targets:
+            # One bake per duplicate, never the file-wide scan: the original
+            # actions of the user stay out of reach.
+            for action_copy in bake_targets:
+                from .bake import assign_armature_action
+
+                assign_armature_action(arm_copy, action_copy)
+                bake_segments_animation(
+                    arm_copy,
+                    frame_start=f_start,
+                    frame_end=f_end,
+                    step=int(frame_step),
+                    bone_names=bone_names,
+                    remove_constraints=remove_constraints,
+                    bake_all_actions=False,
+                )
+                actions_baked.append(action_copy.name)
+        else:
+            bake_segments_animation(
+                arm_copy,
+                frame_start=f_start,
+                frame_end=f_end,
+                step=int(frame_step),
+                bone_names=bone_names,
+                remove_constraints=remove_constraints,
+                bake_all_actions=False,
+            )
         report = export_rig(
             arm_copy,
             filepath,
@@ -412,6 +590,8 @@ def export_copy(
         )
         report["non_destructive"] = True
         report["armature"] = arm_obj.name
+        report["actions_baked"] = actions_baked
+        _verify_original_actions_intact(snapshot)
         return report
     finally:
         for m_copy in mesh_copies:
@@ -423,5 +603,26 @@ def export_copy(
         bpy.data.objects.remove(arm_copy, do_unlink=True)
         if arm_data is not None and arm_data.users == 0:
             bpy.data.armatures.remove(arm_data)
-        if action_copy is not None and action_copy.users == 0:
-            bpy.data.actions.remove(action_copy)
+        for action_copy in action_copies:
+            # Private duplicates of this call: removed even when a fake user
+            # (copied from the source action) would keep them alive.
+            try:
+                bpy.data.actions.remove(action_copy)
+            except (ReferenceError, RuntimeError):
+                pass
+        # The bake of an un-animated rig creates a fresh action on the copy
+        # (nla.bake / keyframe_insert): it is not tracked by ``action_copies``,
+        # so any action born during this call is purged once orphaned.
+        for action in list(bpy.data.actions):
+            if action in snapshot or action.users != 0:
+                continue
+            try:
+                bpy.data.actions.remove(action)
+            except (ReferenceError, RuntimeError):
+                pass
+        try:
+            for obj in view_layer.objects:
+                obj.select_set(obj in previous_selection)
+            view_layer.objects.active = previous_active
+        except (ReferenceError, RuntimeError):
+            pass

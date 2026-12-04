@@ -31,7 +31,11 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from .segments import is_convertible_bone, segment_bone_name
+from .segments import (
+    existing_segment_count,
+    is_convertible_bone,
+    segment_bone_name,
+)
 
 # A deform total this close to 1.0 is considered already normalised.
 NORMALIZE_EPSILON = 1e-6
@@ -303,6 +307,36 @@ def transfer_bbone_weights(arm_obj, mesh_objs=None, normalize_deform=True, remov
     return report
 
 
+def _resample_deform_maps(maps, count):
+    """Sample the native deform-map trajectory at ``count`` uniform parameters.
+
+    The weight transfer maps a vertex at native parameter ``(index + blend) /
+    native`` onto the target parameter ``t * count`` and splits its weight
+    between the two adjacent target segments (see the ``target_count !=
+    orig_count`` branch of :func:`transfer_bbone_weights`). The deform map a
+    target segment must carry is therefore the native deformation sampled at
+    the target parameter: the affine blend ``(1 - blend) * maps[lower] +
+    blend * maps[upper]``, which is exactly the map the LBS split applies to
+    the vertices. Blending the maps (instead of resampling the frames) keeps
+    the shear a non-uniform rest scale implies, and is exact whenever a
+    target knot coincides with a native one. The trajectory beyond the last
+    native knot is clamped to the last native map: without a chained bone at
+    the tail the native deformation itself stays on the last segment.
+    """
+    native = len(maps)
+    resampled = []
+    for index in range(count):
+        parameter = (float(index) / float(count)) * float(native)
+        lower = min(int(parameter), native - 1)
+        blend = min(max(parameter - float(lower), 0.0), 1.0)
+        upper = min(lower + 1, native - 1)
+        if blend > 0.0 and upper != lower:
+            resampled.append(maps[lower].lerp(maps[upper], blend))
+        else:
+            resampled.append(maps[lower].copy())
+    return resampled
+
+
 def pose_segments_from_bbones(arm_obj, bone_names=None):
     """Pose the ``*_seg_XX`` bones on the current posed bbone curve.
 
@@ -320,9 +354,20 @@ def pose_segments_from_bbones(arm_obj, bone_names=None):
     (1.98 m of error on the fixture).
 
     The segments are set in chain order with a depsgraph update between them,
-    because each segment is parented to the previous one. The armature stays in
-    object mode. Returns a report dict with ``armature``, ``posed`` and
-    ``missing`` (segment bones that do not exist yet, i.e. not converted).
+    because each segment is parented to the previous one. When the chain was
+    resampled (``max_segments``) the native deform maps are sampled at the
+    real segment parameters with the same rule the weight transfer uses
+    (native parameter -> target index/blend, see the ``target_count !=
+    orig_count`` branch of :func:`transfer_bbone_weights`): every target
+    segment carries the affine blend of the adjacent native maps at its own
+    parameter (:func:`_resample_deform_maps`), so a 12-segment chain is posed
+    over the whole bbone curve even when ``bone.bbone_segments`` is 4. A
+    resampled chain owns fewer or more knots than the native deformation
+    trajectory, so the mesh-level match is then limited by the chain length
+    itself; segments whose parameter coincides with a native knot are exact.
+    The armature stays in object mode. Returns a report dict with
+    ``armature``, ``posed`` and ``missing`` (segment bones that do not exist
+    yet, i.e. not converted).
     """
     bones = arm_obj.data.bones
     if bone_names is None:
@@ -344,22 +389,31 @@ def pose_segments_from_bbones(arm_obj, bone_names=None):
     for source in sources:
         bone = bones[source]
         pose_bone = arm_obj.pose.bones[source]
-        count = int(bone.bbone_segments)
+        native = int(bone.bbone_segments)
+        # The truth about the chain length is the armature, not
+        # ``bone.bbone_segments``: a resampled chain owns a different number
+        # of segment bones (0 when the source was never converted, in which
+        # case the native loop still reports every segment as missing).
+        existing = existing_segment_count(bones, source)
+        count = existing if existing > 0 else native
         posed_mats = [
             pose_bone.matrix @ pose_bone.bbone_segment_matrix(index, rest=False)
-            for index in range(count)
+            for index in range(native)
         ]
         rest_mats = [
             bone.matrix_local @ pose_bone.bbone_segment_matrix(index, rest=True)
-            for index in range(count)
+            for index in range(native)
         ]
+        maps = [posed_mats[i] @ rest_mats[i].inverted() for i in range(native)]
+        if count != native:
+            maps = _resample_deform_maps(maps, count)
         for index in range(count):
             name = segment_bone_name(source, index)
             segment = arm_obj.pose.bones.get(name)
             if segment is None:
                 report["missing"].append(name)
                 continue
-            segment.matrix = posed_mats[index] @ rest_mats[index].inverted() @ segment.bone.matrix_local
+            segment.matrix = maps[index] @ segment.bone.matrix_local
             bpy.context.view_layer.update()
             report["posed"].append(name)
     return report

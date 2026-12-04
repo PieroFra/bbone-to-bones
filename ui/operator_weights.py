@@ -42,8 +42,12 @@ class BTOB_OT_transfer_weights(bpy.types.Operator):
                 )
                 progress.update(len(meshes))
         except (ValueError, RuntimeError, AttributeError, TypeError) as exc:
+            # The transfer may have rewritten groups before failing: the
+            # sidebar pre-flight must never serve a stale report.
+            core.preflight_cache_clear()
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        core.preflight_cache_clear()
         self.report(
             {"INFO"},
             "Transferred {0} sources on {1} meshes".format(
@@ -77,8 +81,12 @@ class BTOB_OT_limit_influences(bpy.types.Operator):
                 )
                 progress.update(len(meshes))
         except (ValueError, RuntimeError, AttributeError, TypeError) as exc:
+            # The cap may have rewritten vertices before failing: the sidebar
+            # pre-flight must never serve a stale report.
+            core.preflight_cache_clear()
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        core.preflight_cache_clear()
         self.report(
             {"INFO"},
             "Capped {0} vertices to {1} influences".format(

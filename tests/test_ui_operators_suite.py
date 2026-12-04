@@ -3,7 +3,7 @@
 
 Companion of ``tests/run.py``: it rebuilds the same in-memory fixture
 (``make_fixture.build``), registers the add-on (``add.register()``) and covers
-all the 9 operators shipped by ``ui/operator_convert.py``,
+all the 10 operators shipped by ``ui/operator_convert.py``,
 ``ui/operator_weights.py``, ``ui/operator_follow.py`` and
 ``ui/operator_export.py``. It never imports ``tests/run.py`` (that module
 executes its own runner on import) and never touches the add-on code.
@@ -43,6 +43,8 @@ OPERATOR_IDNAMES = (
     "btob.remove_constraints",
     "btob.bake_animation",
     "btob.export_rig",
+    "btob.export_copy",
+    "btob.check_rig",
 )
 
 SEG_SUFFIX = "_seg_"
@@ -216,7 +218,7 @@ def _make_influence_rig():
 
 
 def test_all_operators_registered_with_options():
-    """All the 9 ``btob.*`` operators exist and carry REGISTER/UNDO."""
+    """All the 11 ``btob.*`` operators exist and carry REGISTER/UNDO."""
     mod = _addon_module()
     for idname in OPERATOR_IDNAMES:
         cls = _operator_class(mod, idname)
@@ -521,6 +523,38 @@ def test_export_rig_presets():
     return "export_rig FINISHED: Godot .glb e Unity .fbx su TEMP"
 
 
+def test_export_copy_operator_keeps_original_intact():
+    """export_copy (safe) exports a copy and leaves the original rig intact."""
+    import bpy
+
+    mod = _addon_module()
+    _scene, arm_obj, _meshes = _build_and_register()
+    settings = bpy.context.scene.bbone_to_bones_settings
+    settings.export_preset = "GODOT"
+    settings.export_path = os.path.join(tempfile.gettempdir(), "btob_test_copy.fbx")
+    bones_before = len(arm_obj.data.bones)
+    counts_before = (len(bpy.data.objects), len(bpy.data.actions))
+    result, _reports = _call_operator(mod, "btob.export_copy")
+    if result != {"FINISHED"}:
+        raise AssertionError("export_copy restituito {0}".format(sorted(result)))
+    expected = os.path.splitext(settings.export_path)[0] + ".glb"
+    if not (os.path.isfile(expected) and os.path.getsize(expected) > 0):
+        raise AssertionError("export_copy non ha scritto {0}".format(expected))
+    counts_after = (len(bpy.data.objects), len(bpy.data.actions))
+    if counts_after != counts_before:
+        raise AssertionError(
+            "datablock residui oggetti/action: {0}->{1}".format(
+                counts_before, counts_after
+            )
+        )
+    if len(arm_obj.data.bones) != bones_before:
+        raise AssertionError("l'armatura originale e' cambiata")
+    if any("_seg_" in bone.name for bone in arm_obj.data.bones):
+        raise AssertionError("segmenti residui sull'armatura originale")
+    os.remove(expected)
+    return "export_copy FINISHED: copia esportata, rig originale intatto"
+
+
 def main():
     import bpy
 
@@ -542,6 +576,7 @@ def main():
             test_selected_bones_only_convert_revert_constraints,
             test_bake_animation_fcurves_on_segments,
             test_export_rig_presets,
+            test_export_copy_operator_keeps_original_intact,
         ]
         for test in tests:
             check(test.__name__, test)

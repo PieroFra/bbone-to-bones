@@ -29,15 +29,12 @@ def _converted_sources(arm_obj, bone_names=None):
     ]
 
 
-def _action_fcurves(arm_obj):
-    """Every F-Curve collection keyed on ``arm_obj``.
+def _action_fcurves(action):
+    """Every F-Curve collection of ``action``.
 
     Explicit fallback: legacy ``action.fcurves`` (Blender <= 4.3) versus the
     slot API of Blender 4.4+ (``action.layers[*].strips[*].channelbags``).
     """
-    action = getattr(getattr(arm_obj, "animation_data", None), "action", None)
-    if action is None:
-        return []
     legacy = getattr(action, "fcurves", None)
     if legacy is not None and len(legacy) > 0:
         return [legacy]
@@ -49,20 +46,45 @@ def _action_fcurves(arm_obj):
     return collections
 
 
-def _remove_segment_keyframes(arm_obj, segment_names):
-    """Delete the keyframes keyed on the given segment bones.
+def _armature_actions(arm_obj):
+    """Every action of the file that keys a bone of ``arm_obj``.
 
-    Returns the number of F-Curves removed: a rig that was never baked has no
-    animation data and simply reports zero.
+    Same rule as :func:`core.bake.collect_armature_actions` with
+    ``all_actions=True``: the active action, the actions of the non-muted NLA
+    strips and every unattached action keying an existing armature bone.
+    Imported lazily because :mod:`core.bake` sits on the other side of a
+    circular import.
+    """
+    from .bake import collect_armature_actions  # local: core.bake imports core.revert
+
+    return collect_armature_actions(arm_obj, all_actions=True)
+
+
+def _remove_segment_keyframes(arm_obj, segment_names):
+    """Delete the keyframes keyed on the given segment bones in every action.
+
+    Walks *all* the actions that key an armature bone (active action, NLA
+    strips and unattached actions), so a bake with ``bake_all_actions=True``
+    never leaves dead curves on the deleted segment bones: whatever the bake
+    wrote, the revert takes back. Returns ``(removed_curves, action_names)``:
+    the number of F-Curves removed and the names of the actions they came
+    from, in deterministic collection order. A rig that was never baked has
+    no segment curves and simply reports zero.
     """
     prefixes = tuple('pose.bones["{0}"]'.format(name) for name in segment_names)
     removed = 0
-    for fcurves in _action_fcurves(arm_obj):
-        doomed = [fcurve for fcurve in fcurves if fcurve.data_path.startswith(prefixes)]
-        for fcurve in doomed:
-            fcurves.remove(fcurve)
-            removed += 1
-    return removed
+    action_names = []
+    for action in _armature_actions(arm_obj):
+        removed_in_action = 0
+        for fcurves in _action_fcurves(action):
+            doomed = [fcurve for fcurve in fcurves if fcurve.data_path.startswith(prefixes)]
+            for fcurve in doomed:
+                fcurves.remove(fcurve)
+                removed_in_action += 1
+        if removed_in_action:
+            removed += removed_in_action
+            action_names.append(action.name)
+    return removed, action_names
 
 
 def _remove_segment_constraints(arm_obj, segment_names):
@@ -163,11 +185,19 @@ def revert_segments_to_bbones(arm_obj, bone_names=None):
 
     ``bone_names`` restricts the revert to the given bones (unknown names raise
     ``ValueError``); a bendy bone that was never converted is skipped. Returns
-    a report dict with ``armature``, ``reverted`` (source names) and
-    ``removed_segments`` (deleted segment bone names).
+    a report dict with ``armature``, ``reverted`` (source names),
+    ``removed_segments`` (deleted segment bone names), ``removed_curves``
+    (F-Curves of the segment bones dropped from the actions) and
+    ``removed_curve_actions`` (names of the actions the curves came from).
     """
     sources = _converted_sources(arm_obj, bone_names)
-    report = {"armature": arm_obj.name, "reverted": [], "removed_segments": []}
+    report = {
+        "armature": arm_obj.name,
+        "reverted": [],
+        "removed_segments": [],
+        "removed_curves": 0,
+        "removed_curve_actions": [],
+    }
     if not sources:
         return report
 
@@ -189,7 +219,9 @@ def revert_segments_to_bbones(arm_obj, bone_names=None):
     }
 
     _remove_segment_constraints(arm_obj, all_segments)
-    _remove_segment_keyframes(arm_obj, all_segments)
+    removed_curves, curve_actions = _remove_segment_keyframes(arm_obj, all_segments)
+    report["removed_curves"] = removed_curves
+    report["removed_curve_actions"] = curve_actions
 
     view_layer = bpy.context.view_layer
     previous_active = view_layer.objects.active

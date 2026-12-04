@@ -7,7 +7,12 @@ import tempfile
 import bpy
 
 from .. import core
-from .operator_common import _Progress, _require_armature, _settings
+from .operator_common import (
+    _Progress,
+    _bendy_bone_names,
+    _require_armature,
+    _settings,
+)
 from .properties import with_preset_extension
 
 
@@ -160,12 +165,23 @@ class BTOB_OT_export_copy(bpy.types.Operator):
                 raise ValueError("Export path is empty")
             f_start = context.scene.frame_start if settings.use_scene_frame_range else settings.frame_start
             f_end = context.scene.frame_end if settings.use_scene_frame_range else settings.frame_end
+            deform_only = bool(getattr(settings, "deform_bones_only", True))
+            selected_only = bool(settings.selected_bones_only)
+            bone_names = None
+            if selected_only:
+                bone_names = _bendy_bone_names(
+                    arm_obj, selected_only=True, deform_only=deform_only
+                )
+                if not bone_names:
+                    self.report({"ERROR"}, "No bendy bone selected")
+                    return {"CANCELLED"}
             with _Progress(1) as progress:
                 report = core.export_copy(
                     arm_obj,
                     path,
                     preset=settings.export_preset,
-                    deform_only=bool(getattr(settings, "deform_bones_only", True)),
+                    bone_names=bone_names,
+                    deform_only=deform_only,
                     max_segments=int(getattr(settings, "max_segments", 0)),
                     normalize_deform=settings.normalize_deform,
                     remove_source_weights=settings.remove_source_weights,

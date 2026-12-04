@@ -16,6 +16,7 @@ from .operator_follow import (
     BTOB_OT_bake_animation,
     BTOB_OT_remove_constraints,
 )
+from .operator_check import BTOB_OT_check_rig
 from .operator_weights import (
     BTOB_OT_limit_influences,
     BTOB_OT_transfer_weights,
@@ -32,4 +33,5 @@ __all__ = [
     "BTOB_OT_export_copy",
     "BTOB_OT_convert_all",
     "BTOB_OT_revert_to_bbones",
+    "BTOB_OT_check_rig",
 ]

@@ -32,8 +32,8 @@ try {
     if ($blenderInstall -and $blenderInstall.BlenderExe) { $BlenderBin = $blenderInstall.BlenderExe } else { $BlenderBin = '' }
 } catch { $BlenderBin = '' }
 
-# Contratto di packaging: 16 .py (radice, core\, ui\ + manifest) e 3 doc/meta.
-$ExpectedPy = 16
+# Contratto di packaging: 18 .py (radice, core\, ui\ + manifest) e 3 doc/meta.
+$ExpectedPy = 18
 $ExpectedDocs = 3
 $IncludeDocs = @('blender_manifest.toml', 'LICENSE', 'README.md')
 

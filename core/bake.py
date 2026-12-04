@@ -29,7 +29,7 @@ Selection is the only version-sensitive bit: Blender 4.2 exposes
 
 import bpy
 
-from .segments import is_convertible_bone, segment_bone_name
+from .segments import existing_segment_count, is_convertible_bone, segment_bone_name
 from .weights import pose_segments_from_bbones
 
 # Name of the temporary follow constraint created and cleared by the bake.
@@ -75,10 +75,19 @@ def _source_names(arm_obj, bone_names=None):
 
 
 def _segment_specs(arm_obj, bone_names=None):
-    """Yield ``(source, index, count, segment_name)`` for every segment bone."""
+    """Yield ``(source, index, count, segment_name)`` for every segment bone.
+
+    The chain length is the one the armature actually owns
+    (:func:`core.segments.existing_segment_count`), falling back to
+    ``bone.bbone_segments`` when the source was never converted. A chain
+    resampled with ``max_segments`` therefore gets ``head_tail = index / count``
+    on its real segment count, not on the native one.
+    """
     bones = arm_obj.data.bones
     for source in _source_names(arm_obj, bone_names):
-        count = int(bones[source].bbone_segments)
+        count = existing_segment_count(bones, source)
+        if count <= 0:
+            count = int(bones[source].bbone_segments)
         for index in range(count):
             yield source, index, count, segment_bone_name(source, index)
 

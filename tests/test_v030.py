@@ -2,6 +2,7 @@
 """Unit tests for v0.3.0 features: max_segments, export_copy, manifest audit."""
 
 import os
+import re
 import sys
 import tempfile
 
@@ -12,6 +13,27 @@ if os.path.dirname(ROOT) not in sys.path:
     sys.path.insert(0, os.path.dirname(ROOT))
 
 from bbone_to_bones import core
+
+
+def _expected_version():
+    """Read the release version from blender_manifest.toml and core.VERSION.
+
+    The version lives in two sources and this suite is the guard that keeps
+    them aligned: no literal version is written here, so the next bump cannot
+    be forgotten.
+    """
+    manifest_path = os.path.join(ROOT, "blender_manifest.toml")
+    with open(manifest_path, "r", encoding="utf-8") as f:
+        content = f.read()
+    match = re.search(r'^version\s*=\s*"(\d+\.\d+\.\d+)"', content, re.MULTILINE)
+    assert match, "manifest version not found in blender_manifest.toml"
+    manifest_version = match.group(1)
+    core_version = ".".join(str(part) for part in core.VERSION)
+    assert manifest_version == core_version, (
+        f"Version mismatch: blender_manifest.toml={manifest_version} "
+        f"core.VERSION={core_version}"
+    )
+    return manifest_version
 
 
 def _make_test_rig():
@@ -67,17 +89,32 @@ def test_export_copy_non_destructive():
 
 
 def test_manifest_audit():
+    version = _expected_version()
     manifest_path = os.path.join(ROOT, "blender_manifest.toml")
     with open(manifest_path, "r", encoding="utf-8") as f:
         content = f.read()
-    assert 'version = "0.3.0"' in content
     for pat in ("/tools/", "/.opencode/", "/_esperimenti/", "/scripts/", "/.goosehints", "/PUBLISHING_PLAN.md"):
         assert pat in content, f"Missing exclude pattern: {pat}"
-    print("CHECK v030_manifest_audit PASS")
+    print(f"CHECK v030_manifest_audit PASS (version={version})")
+
+
+RESULTS = []
+
+
+def _record(name, fn):
+    try:
+        fn()
+        RESULTS.append((name, True, ""))
+    except AssertionError as exc:
+        RESULTS.append((name, False, str(exc)))
 
 
 if __name__ == "__main__":
-    test_max_segments_and_revert()
-    test_export_copy_non_destructive()
-    test_manifest_audit()
-    print("ALL v0.3.0 TESTS PASSED")
+    _record("v030_max_segments", test_max_segments_and_revert)
+    _record("v030_export_copy", test_export_copy_non_destructive)
+    _record("v030_manifest_audit", test_manifest_audit)
+    for name, passed, detail in RESULTS:
+        print(f"CHECK {name} {'PASS' if passed else 'FAIL'} {detail}")
+    passed = sum(1 for _, ok, _ in RESULTS if ok)
+    failed = len(RESULTS) - passed
+    print(f"RISULTATO passati={passed} falliti={failed} totale={len(RESULTS)}")

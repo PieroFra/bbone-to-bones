@@ -2,7 +2,8 @@
 
 [![Blender](https://img.shields.io/badge/Blender-4.2%20LTS%20%7C%205.x-orange)](https://www.blender.org)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-suite%20verdi%20%286%20dedicate%20%2B%20regressione%29-brightgreen)](tests/run.py)
+[![Version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
+[![Tests](https://img.shields.io/badge/Tests-15%20suite%20%2F%20131%20checks-brightgreen)](tools/scripts/run_gates.ps1)
 [![Godot](https://img.shields.io/badge/Godot-4.7.2%20%7C%204.3-478cbf)](tests/run.py)
 [![Unity](https://img.shields.io/badge/Unity-6000.6.6f1-black)](tests/run.py)
 [![Unreal](https://img.shields.io/badge/Unreal-FBX%20%26%20glTF-0e1128)](tests/run.py)
@@ -10,15 +11,15 @@
 
 Converts Blender Bendy Bones (B-Bones) into standard deform bone chains, with automatic weight transfer, animation baking, and export presets for **Unity**, **Unreal Engine**, and **Godot**.
 
-**v0.2.1 demo video:**
+**v1.0.0 demo video:**
 
 https://github.com/user-attachments/assets/3f188918-f509-4a3e-bc65-c17692b87a5e
 
-[Download the v0.2.1 Release](https://github.com/PieroFra/bbone-to-bones/releases/tag/v0.2.1)
+[Download the v1.0.0 Release](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.0)
 
 ## Quick Install
 
-1. Download [bbone_to_bones-0.2.1.zip](https://github.com/PieroFra/bbone-to-bones/releases/download/v0.2.1/bbone_to_bones-0.2.1.zip) from the [v0.2.1 Release](https://github.com/PieroFra/bbone-to-bones/releases/tag/v0.2.1).
+1. Download [bbone_to_bones-1.0.0.zip](https://github.com/PieroFra/bbone-to-bones/releases/download/v1.0.0/bbone_to_bones-1.0.0.zip) from the [v1.0.0 Release](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.0).
 2. In Blender: `Edit > Preferences > Add-ons > Install from Disk` and select the zip.
 3. Enable **BBone to Bones** and open the `BBone to Bones` tab in the 3D Viewport Sidebar.
 
@@ -32,6 +33,29 @@ https://github.com/user-attachments/assets/3f188918-f509-4a3e-bc65-c17692b87a5e
    - **Linear Skin (LBS)** (`disable_preserve_volume`): turns off Dual Quaternion `Preserve Volume` on Armature modifiers at export so Blender matches the Linear Blend Skinning used by game engines ([`core/export.py`](core/export.py)).
 5. **5 Engine Export Presets**:
    - Presets: `UNITY` (FBX), `UNITY_GLTF` (`.glb`), `UNREAL` (FBX), `UNREAL_GLTF` (`.glb`), and `GODOT` (`.glb`), exporting deform bones only (`add_leaf_bones=False` by default, `use_connect=False` segment chains).
+
+## What v1.0 Promises
+
+The 1.0.0 release closes the v1.0 roadmap cycle: no new features, but written,
+test-enforced guarantees.
+
+- **Stable API and identifiers**: no property of `BBoneToBonesSettings`, no
+  `btob.*` operator `bl_idname`, no PropertyGroup name (`bbone_to_bones_settings`),
+  no constraint name (`BTOB_FollowBBone`), no `_seg_XX` naming scheme will be
+  renamed or removed. `.blend` files saved with 0.1.0-0.3.0 open and keep working.
+- **One-click revert, even after an All Actions bake**: a converted rig returns
+  to the original B-Bones with weights, children, and `use_deform` restored,
+  dead keyframe curves included.
+- **Non-destructive Export Copy**: `btob.export_copy` never modifies a curve, a
+  weight, or a bone of the original armature — with All Actions and Selected
+  Bones Only too; if it fails, the original is still intact.
+- **Real chain length everywhere**: bake, follow, and pose read the segments
+  that actually exist, even after a `Max Segments` change (the real chain, not
+  the assumed one).
+- **`btob.check_rig` is read-only**: it names what is wrong in a converted rig
+  in one line and never modifies it, with an explicit path for LOD changes.
+- **Honest numbers**: the test counts quoted in this README come from the gate
+  log (15 suites, 131 checks on Blender 5.2), not from estimates.
 
 ## Usage (3D Viewport > Sidebar > BBone to Bones)
 
@@ -57,13 +81,22 @@ Run the deterministic headless test suite (builds its own multi-chain B-Bone fix
 blender -b -noaudio --python tests/run.py
 ```
 
+The full gate runs every suite in `tests/` (15 suites, 131 checks, measured from the
+gate log on Blender 5.2: 24+6+9+9+12+15+2+4+3+10+3+3+11+13+7), the UI probe
+(`UI_SUMMARY ... flagged=0` for both languages) and packaging + clean-install
+validation, closing with `ALL_GATES_OK`:
+
+```powershell
+.\tools\scripts\run_gates.ps1
+```
+
 ## Packaging
 
 Building the release archives is a local step: the add-on folder is staged and
 zipped, the checksum and the file manifest are written next to it, and the
 result is validated with a clean install in an isolated Blender profile.
 
-Builds `dist/bbone_to_bones-0.2.1.zip` alongside its `.sha256` checksum and file manifest, and validates clean installation in an isolated Blender profile.
+Builds `dist/bbone_to_bones-<version>.zip` alongside its `.sha256` checksum and file manifest, and validates clean installation in an isolated Blender profile. The package ships exactly 18 `.py` modules (root, `core/`, `ui/`) plus 3 doc/meta files; nothing else.
 
 ## Part of the Rigging Suite
 

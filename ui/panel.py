@@ -8,6 +8,8 @@ calls the operators of ui/operators.py. Every visible line stays short (at most
 
 import bpy
 
+from .. import core
+
 # The panel lives in its own tab alone.
 DEFAULT_CATEGORY = "BBone to Bones"
 
@@ -86,9 +88,15 @@ class VIEW3D_PT_BBoneToBones(bpy.types.Panel):
                 or bone.use_deform
             ):
                 pending_bbones += 1
-        segments = sum(1 for bone in bones if "_seg_" in bone.name)
+        # Segment count by the core criterion (chains the armature actually
+        # owns), not a raw "_seg_" substring scan: dead or foreign segments
+        # are excluded, LOD chains are counted at their real length.
+        segments = 0
+        for bone in bones:
+            if core.segment_bone_name(bone.name, 0) in bones:
+                segments += core.existing_segment_count(bones, bone.name)
         has_follow = any(
-            constraint.name == "BTOB_FollowBBone"
+            constraint.name == core.CONSTRAINT_NAME
             for pose_bone in arm_obj.pose.bones
             if "_seg_" in pose_bone.name
             for constraint in pose_bone.constraints
@@ -141,56 +149,49 @@ class VIEW3D_PT_BBoneToBones(bpy.types.Panel):
         else:
             box.label(text="Segments: {0} (Static)".format(segments))
         box.label(text="Rigged meshes: {0}".format(meshes))
+        box.operator("btob.check_rig", text="Check Rig", icon="VIEWZOOM")
+
+    def _lod_pending(self, arm_obj, settings):
+        """True when ``Max Segments`` would resample chains that exist."""
+        bones = arm_obj.data.bones
+        override = int(getattr(settings, "max_segments", 0))
+        for bone in bones:
+            if core.segment_bone_name(bone.name, 0) not in bones:
+                continue
+            existing = core.existing_segment_count(bones, bone.name)
+            planned = (
+                override
+                if override >= 2
+                else int(getattr(bone, "bbone_segments", 1))
+            )
+            if planned != existing:
+                return True
+        return False
 
     def draw_preflight(self, layout, arm_obj, settings):
-        """Compact pre-flight diagnostics before conversion/export."""
-        bones = arm_obj.data.bones
-        deform_only = bool(getattr(settings, "deform_bones_only", True))
-        max_seg = int(getattr(settings, "max_segments", 0))
-        conv_bones = [
-            b for b in bones
-            if int(getattr(b, "bbone_segments", 1)) > 1
-            and (not deform_only or bool(getattr(b, "use_deform", True)))
-            and "{0}_seg_00".format(b.name) not in bones
-        ]
-        planned_segs = sum(
-            (max_seg if max_seg >= 2 else int(b.bbone_segments))
-            for b in conv_bones
-        )
-        rigged_meshes = [
-            obj for obj in bpy.context.scene.objects
-            if obj.type == "MESH"
-            and (
-                any(m.type == "ARMATURE" and m.object == arm_obj for m in obj.modifiers)
-                or (obj.parent == arm_obj and obj.parent_type == "ARMATURE")
-            )
-        ]
-        has_pv = any(
-            getattr(m, "type", "") == "ARMATURE"
-            and getattr(m, "object", None) == arm_obj
-            and bool(getattr(m, "use_deform_preserve_volume", False))
-            for obj in rigged_meshes
-            for m in obj.modifiers
-        )
-        deform_names = {b.name for b in bones if bool(getattr(b, "use_deform", True))}
-        over4_verts = 0
-        for obj in rigged_meshes:
-            names_by_idx = {g.index: g.name for g in obj.vertex_groups}
-            for v in obj.data.vertices:
-                cnt = sum(
-                    1 for el in v.groups
-                    if el.weight > 0.0 and names_by_idx.get(el.group) in deform_names
-                )
-                if cnt > 4:
-                    over4_verts += 1
+        """Compact pre-flight diagnostics before conversion/export.
 
+        The report comes from ``core.preflight_cached``: the vertices are
+        scanned once per rig state in core/diagnostics.py and this draw only
+        reads the cached result, so redrawing never iterates meshes.
+        """
+        report = core.preflight_cached(arm_obj, settings, bpy.context.scene)
         box = layout.box()
         box.label(text="Pre-flight Diagnostics", icon="INFO")
-        box.label(text="Convertible: {0} -> {1} segs".format(len(conv_bones), planned_segs))
-        if has_pv:
+        box.label(
+            text="Convertible: {0} -> {1} segs".format(
+                report["convertible"], report["planned_segments"]
+            )
+        )
+        if report["preserve_volume"]:
             box.label(text="Warn: Preserve Volume ON", icon="ERROR")
-        if over4_verts > 0:
-            box.label(text="Warn: {0} verts > 4 infl".format(over4_verts), icon="ERROR")
+        if report["verts_over_influences"] > 0:
+            box.label(
+                text="Warn: {0} verts > {1} infl".format(
+                    report["verts_over_influences"], report["influence_limit"]
+                ),
+                icon="ERROR",
+            )
 
     def draw_pipeline(self, layout, arm_obj, settings):
         """One button for segments, weights and bake, plus non-destructive revert."""
@@ -223,6 +224,9 @@ class VIEW3D_PT_BBoneToBones(bpy.types.Panel):
                 text="All {0} BBones Converted".format(state["converted_bbones"]),
                 icon="CHECKMARK",
             )
+            if self._lod_pending(arm_obj, settings):
+                col.label(text="Max Segments changed", icon="ERROR")
+                col.label(text="Revert, then Convert")
         else:
             row_conv = col.row(align=True)
             row_conv.enabled = state["pending_bbones"] > 0

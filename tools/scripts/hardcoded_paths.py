@@ -34,7 +34,7 @@ EXCLUDED_DIRS = {"_esperimenti", "__pycache__", ".git", "dist", "_build", "ci-lo
 # - bench_*.ps1: fixture con log storici contenenti path assoluti
 # - test_i18n.py: riga con path come dato di test (non path reale)
 EXCLUDED_FILES = {"bench_architetto.ps1", "bench_tester.ps1", "bench_coder.ps1",
-                  "bench_local.ps1", "run_pipe_elbow_probe.ps1", "package_release.ps1", "test_i18n.py", "audit_zip.py", "install_isolated.py", "build_release.ps1"}
+                  "bench_local.ps1", "run_pipe_elbow_probe.ps1", "test_i18n.py", "audit_zip.py", "install_isolated.py", "build_release.ps1"}
 
 
 def scan_file(path):

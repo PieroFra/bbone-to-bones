@@ -88,9 +88,16 @@ la versione installata.
 | suite operatori UI | `& $Blender -b -noaudio --python tests/test_ui_operators_suite.py` |
 | suite installazione ZIP | `blender.exe -b --factory-startup --python tests\test_zip_install_suite.py` (atteso `RISULTATO passati=4 falliti=0`) |
 | suite meta addon | `& $Blender -b -noaudio --python tests/test_addon_meta_suite.py` |
+| suite v0.3.0 (manifest/LOD/export copy) | `& $Blender -b -noaudio --python tests/test_v030.py` |
+| suite lunghezza catene | `& $Blender -b -noaudio --python tests/test_chain_length_suite.py` |
+| suite export copy non distruttivo | `& $Blender -b -noaudio --python tests/test_export_copy_non_destructive_suite.py` |
+| suite revert All Actions | `& $Blender -b -noaudio --python tests/test_revert_all_actions_suite.py` |
+| suite check rig | `& $Blender -b -noaudio --python tests/test_check_rig_suite.py` |
+| suite pre-flight | `& $Blender -b -noaudio --python tests/test_preflight_suite.py` |
+| suite compat identificatori | `& $Blender -b -noaudio --python tests/test_compat_suite.py` |
 | fixture su file | `& $Blender -b -noaudio --python tests/make_fixture.py -- save` |
-| packaging | `.\tools\scripts\package_release.ps1 -OutputDir dist` |
-| gate completi (4 gate) | `.\tools\scripts\run_gates.ps1` (atteso `ALL_GATES_OK`) |
+| packaging | `.\scripts\package_release.ps1 -OutputDir dist` |
+| gate completi | `.\tools\scripts\run_gates.ps1` (atteso `ALL_GATES_OK`) |
 | engine (Godot 4.3) | & 'C:\Program Files\Blender Foundation\Blender 5.2\5.2\python\bin\python.exe' "$env:USERPROFILE\.agents\scripts\godot_import_check.py" "$env:TEMP\btob_gui\demo_export.glb" --min-bones 96 --min-meshes 1 --require-anim |
 
 Blender non è nel PATH; `python` nel PATH è la stub del Microsoft Store.
@@ -101,13 +108,17 @@ Atteso: l'ultima riga di stdout è
 `RISULTATO passati=X falliti=Y totale=N` con **falliti=0**; exit code sempre 0,
 il verdetto si legge dal log (convenzione come intelligent_uv).
 
-Suite completa: 80 controlli (24+6+9+9+12+14+2+4) eseguiti da
-`.\tools\scripts\run_gates.ps1` (Gate 2 attende `passed=80 failed=0`,
-chiusura `ALL_GATES_OK`). Nota: test lane c14F improvvisamente
-(da rivalidare nel log reale del gate prima di dichiararlo superato).
+Suite completa: 131 controlli su 15 suite
+(24+6+9+9+12+15+2+4+3+10+3+3+11+13+7) eseguiti da
+`.\tools\scripts\run_gates.ps1`. Il totale atteso non è scritto a mano da
+nessuna parte: il gate verifica che ogni verdetto sia internamente coerente
+(`passati + falliti = totale`) e che `falliti=0`; i numeri citati qui e nel
+README vengono dal log del gate. Il gate esegue anche il probe UI
+(Gate 2b: `UI_SUMMARY lang=it/en flagged=0` + `UI_PROBE_MATH_OK`) e chiude con
+`ALL_GATES_OK`.
 
 Il packaging (`package_release.ps1 -OutputDir dist`) chiude con
-`PACKAGE versione=0.2.1 file=19 py=16 docs=3`: 16 moduli `.py` + 3 file
+`PACKAGE versione=... file=21 py=18 docs=3`: 18 moduli `.py` + 3 file
 doc/meta, mai file di sviluppo, test o `__pycache__` dentro lo zip; insieme
 allo zip produce il `.sha256` e la lista `files.txt` confrontabile. Il
 workflow CI `.github/workflows/ci.yml` ripete la suite headless su

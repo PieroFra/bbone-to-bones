@@ -55,8 +55,12 @@ class BTOB_OT_convert_segments(bpy.types.Operator):
                     arm_obj, bone_names=report["converted"]
                 )
         except (ValueError, RuntimeError, AttributeError, TypeError) as exc:
+            # The conversion may have mutated the rig before failing: the
+            # sidebar pre-flight must never serve a stale report.
+            core.preflight_cache_clear()
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        core.preflight_cache_clear()
         self.report(
             {"INFO"},
             "Converted {0} bendy bones into {1} segments".format(
@@ -87,11 +91,14 @@ class BTOB_OT_revert_to_bbones(bpy.types.Operator):
             )
             report = core.revert_segments_to_bbones(arm_obj, bone_names=sources)
         except (ValueError, RuntimeError, AttributeError, TypeError) as exc:
+            # The revert may have mutated weights or bones before failing.
+            core.preflight_cache_clear()
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
         if not report["reverted"]:
             self.report({"ERROR"}, "No converted segment to revert")
             return {"CANCELLED"}
+        core.preflight_cache_clear()
         self.report(
             {"INFO"},
             "Reverted {0} bendy bones, removed {1} segments".format(
@@ -153,8 +160,12 @@ class BTOB_OT_convert_all(bpy.types.Operator):
                     bake_all_actions=settings.bake_all_actions,
                 )
         except (ValueError, RuntimeError, AttributeError, TypeError) as exc:
+            # Convert All may have converted and weighted before the bake
+            # failed: the sidebar pre-flight must never serve a stale report.
+            core.preflight_cache_clear()
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        core.preflight_cache_clear()
         self.report(
             {"INFO"},
             "Converted {0}, weighted {1} sources, baked {2} bones".format(

@@ -4,6 +4,42 @@ All notable changes to BBone to Bones are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-04
+
+Stability release that closes the v1.0 roadmap cycle: no new features, the
+existing ones made honest, diagnosable, and test-enforced.
+
+### Added
+
+- `btob.check_rig` read-only diagnostics: per-chain report of LOD resampled
+  segments, missing follow constraints, converted sources still `use_deform`,
+  leftover `BTOB_FollowBBone` constraints, actions with curves on missing
+  segments, and rigged meshes without segment groups; explicit revert > convert
+  path when `Max Segments` changed on an already converted rig
+- Real chain length: bake, follow, and pose read the segments that exist
+  (`existing_segment_count`), so `Max Segments` resampling produces fully
+  animated chains (`tests/test_chain_length_suite.py`)
+- Compatibility suite 1.0 (`tests/test_compat_suite.py`): frozen identifiers of
+  `BBoneToBonesSettings`, `btob.*` operator `bl_idname`s, PropertyGroup and
+  constraint name, `_seg_XX` schema; `.blend` fixtures saved with 0.2.1 and
+  0.3.0 reopened and walked through convert > bake > revert
+- Pre-flight diagnostics computed outside `draw()` (pure core function, batched
+  over vertices, cache invalidated by armature, frame, selection, and settings
+  version)
+
+### Changed
+
+- `Export Copy` fully non-destructive with `bake_all_actions=True`: carries all
+  actions and NLA tracks used by the copy, never writes into the user's
+  actions, and closes with a `data_path` comparison; honors `Selected Bones
+  Only`
+- `Revert to BBones` complete after an All Actions bake: walks every action of
+  the armature (active, NLA strips, file actions) and removes the curves of the
+  deleted segments, reporting how many and from which actions
+- Single gate `tools/scripts/run_gates.ps1`: all 15 suites (131 checks),
+  `tests/test_v030.py` reads manifest and `core.VERSION` instead of a hardcoded
+  version, README/AGENTS counts come from the gate log
+
 ## [0.3.0] - 2026-11-27
 
 ### Added

@@ -95,7 +95,11 @@ def _bendy_bone_names(arm_obj, selected_only=False, deform_only=True):
         if _is_bone_selected(arm_obj, name):
             kept.append(name)
             continue
-        count = int(getattr(arm_obj.data.bones[name], "bbone_segments", 1))
+        # Scan every segment the chain actually owns: a chain resampled with
+        # ``max_segments`` can be longer or shorter than ``bbone_segments``.
+        count = core.existing_segment_count(bones, name)
+        if count <= 0:
+            count = int(getattr(bones[name], "bbone_segments", 1))
         if any(
             _is_bone_selected(arm_obj, core.segment_bone_name(name, index))
             for index in range(max(1, count))

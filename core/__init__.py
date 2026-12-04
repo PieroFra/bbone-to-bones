@@ -8,7 +8,7 @@ this code; they must never implement math themselves.
 
 # Single source of truth for the package version (mirrors blender_manifest.toml
 # and bl_info in ../__init__.py; keep all three in sync on every release).
-VERSION = (0, 3, 0)
+VERSION = (1, 0, 0)
 
 # Tolerances used by the numeric contract between the conversion and its tests.
 HEAD_MATCH_TOLERANCE = 1e-5  # Fase 1: segment heads on the bbone curve.
@@ -18,7 +18,9 @@ POSE_MATCH_MAX_ERROR = 0.001  # Fase 2/3: max 1 mm between posed meshes.
 from .segments import (  # noqa: E402  (after the shared constants on purpose)
     collect_segment_specs,
     convert_bbones_to_segments,
+    existing_segment_count,
     is_convertible_bone,
+    resample_frames,
     segment_bone_name,
 )
 from .revert import revert_segments_to_bbones  # noqa: E402  (Fase 1 revert)
@@ -41,6 +43,18 @@ from .bake import (  # noqa: E402  (same reason: keep constants first)
     collect_armature_actions,
     remove_bbone_follow_constraints,
     select_only_segment_bones,
+)
+
+# Public V4 API: read-only diagnosis of a converted (or convertible) rig.
+from .diagnostics import check_rig  # noqa: E402  (same reason: keep constants first)
+
+# Public V5 API: pre-flight diagnostics (pure check + redraw-safe cache).
+from .diagnostics import (  # noqa: E402  (same reason: keep constants first)
+    PREFLIGHT_CACHE_STATS,
+    PREFLIGHT_INFLUENCE_LIMIT,
+    preflight_cache_clear,
+    preflight_cached,
+    preflight_check,
 )
 
 # Public Fase 4 API: influence cap + FBX/glTF export of the converted rig.

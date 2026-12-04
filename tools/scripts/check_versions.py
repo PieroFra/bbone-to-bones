@@ -3,7 +3,8 @@
 #   __init__.py (bl_info "version": (x, y, z))
 #   core/__init__.py (costante VERSION = (x, y, z))
 #   blender_manifest.toml (version = "x.y.z")
-#   README.md (badge shields.io version-X.Y.Z)
+#   README.md (badge shields.io version-X.Y.Z, OBBLIGATORIO: senza badge il
+#   controllo fallisce, non viene saltato)
 #   CHANGELOG.md (primo titolo di sezione "## [x.y.z]", ignora [Unreleased])
 #
 # Se una versione differisce dalle altre, il controllo fallisce con errore
@@ -128,6 +129,16 @@ def main():
         return 1
 
     uniche = set(versioni.values())
+
+    # README.md must declare the current version: a silent skip here is how a
+    # stale README survives a release. Missing badge -> explicit failure.
+    if "README.md (badge)" not in versioni:
+        print(
+            "VERSION_MISMATCH | reason=README.md does not declare the version "
+            "(missing shields.io badge/version-x.y.z)"
+        )
+        return 1
+
     if len(uniche) > 1:
         print(
             "VERSION_MISMATCH | "
