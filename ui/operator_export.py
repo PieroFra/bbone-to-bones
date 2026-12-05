@@ -87,6 +87,7 @@ class BTOB_OT_export_rig(bpy.types.Operator):
                     max_influences=settings.max_influences,
                     export_all_actions=settings.bake_all_actions,
                     disable_preserve_vol=settings.disable_preserve_volume,
+                    scene=context.scene,
                 )
                 progress.update(1)
         except (ValueError, RuntimeError, AttributeError, TypeError) as exc:
@@ -193,6 +194,7 @@ class BTOB_OT_export_copy(bpy.types.Operator):
                     add_leaf_bones=settings.add_leaf_bones,
                     max_influences=settings.max_influences,
                     disable_preserve_vol=settings.disable_preserve_volume,
+                    scene=context.scene,
                 )
                 progress.update(1)
         except (ValueError, RuntimeError, AttributeError, TypeError) as exc:

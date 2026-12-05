@@ -122,24 +122,25 @@ def _is_deform_bone(bones, name):
     return bone is not None and bool(bone.use_deform)
 
 
-def _bbone_source_kind(bones, name):
+def _bbone_source_kind(bones, name, allowed_sources=None):
     """Classify a vertex group name: ``'source'``, ``'deform'`` or ``'other'``.
 
-    A group is a bbone source when it names a bendy bone, or when its first
-    segment bone (``<name>_seg_00``) exists, which is how an already converted
-    source is recognised.
+    A group is a bbone source only when it was actually converted (its first
+    segment bone ``<name>_seg_00`` exists in ``bones``) and, if
+    ``allowed_sources`` is given, ``name`` is in that set. Unconverted bendy
+    bones keep their ``deform``/``other`` classification so partial
+    conversions never destroy their skin weights.
     """
-    bone = bones.get(name)
-    if bone is not None and is_convertible_bone(bone):
-        return "source"
     if segment_bone_name(name, 0) in bones:
-        return "source"
+        if allowed_sources is None or name in allowed_sources:
+            return "source"
+    bone = bones.get(name)
     if bone is not None and bone.use_deform:
         return "deform"
     return "other"
 
 
-def _read_vertex_weights(mesh_obj, bones):
+def _read_vertex_weights(mesh_obj, bones, allowed_sources=None):
     """Read every weight of ``mesh_obj`` once, with the kind of each group.
 
     Returns ``(rows, kinds)``: ``rows[vertex_index]`` is a list of
@@ -157,7 +158,7 @@ def _read_vertex_weights(mesh_obj, bones):
                 continue
             kind = kinds.get(name)
             if kind is None:
-                kind = _bbone_source_kind(bones, name)
+                kind = _bbone_source_kind(bones, name, allowed_sources=allowed_sources)
                 kinds[name] = kind
             items.append((name, kind, float(element.weight)))
         rows.append(items)
@@ -169,12 +170,15 @@ def _next_chain_segment_group(bones, source_name):
 
     The last joint of a bendy bone coincides with the first joint of the child
     bone connected to its tail, so a vertex blended past the last segment must
-    land on ``<child>_seg_00``. Returns ``None`` when no such bone exists.
+    land on ``<child>_seg_00``. Direct children of ``source_name`` are preferred
+    when multiple bones meet at the tail. Returns ``None`` when no such bone
+    exists.
     """
     source = bones.get(source_name)
     if source is None:
         return None
     tail = source.tail_local
+    fallback = None
     for other in bones:
         if other.name == source_name:
             continue
@@ -182,11 +186,20 @@ def _next_chain_segment_group(bones, source_name):
         if group_name not in bones:
             continue
         if (other.head_local - tail).length <= 1e-5:
-            return group_name
-    return None
+            if other.parent == source:
+                return group_name
+            if fallback is None:
+                fallback = group_name
+    return fallback
 
 
-def transfer_bbone_weights(arm_obj, mesh_objs=None, normalize_deform=True, remove_source_weights=True):
+def transfer_bbone_weights(
+    arm_obj,
+    mesh_objs=None,
+    normalize_deform=True,
+    remove_source_weights=True,
+    bone_names=None,
+):
     """Move the bbone skin weights onto the converted segment bones.
 
     For every rigged mesh (``mesh_objs`` or :func:`find_rigged_meshes`) the
@@ -208,6 +221,15 @@ def transfer_bbone_weights(arm_obj, mesh_objs=None, normalize_deform=True, remov
     (weighted vertices handled) and the two option flags.
     """
     bones = arm_obj.data.bones
+    allowed_sources = None
+    if bone_names is not None:
+        allowed_sources = set()
+        for name in bone_names:
+            if name not in bones:
+                raise ValueError(
+                    "bone '{0}' not found in armature '{1}'".format(name, arm_obj.name)
+                )
+            allowed_sources.add(name)
     meshes = find_rigged_meshes(arm_obj) if mesh_objs is None else list(mesh_objs)
     report = {
         "armature": arm_obj.name,
@@ -222,7 +244,7 @@ def transfer_bbone_weights(arm_obj, mesh_objs=None, normalize_deform=True, remov
     segments_seen = set()
 
     for mesh_obj in meshes:
-        rows, kinds = _read_vertex_weights(mesh_obj, bones)
+        rows, kinds = _read_vertex_weights(mesh_obj, bones, allowed_sources=allowed_sources)
         coords = vertex_coords_in_armature_space(mesh_obj, arm_obj)
         targets = {}
         source_vertices = {}

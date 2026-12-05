@@ -130,7 +130,7 @@ class BTOB_OT_convert_all(bpy.types.Operator):
             )
             if not pending:
                 raise ValueError("No bendy bone left to convert")
-            meshes = core.find_rigged_meshes(arm_obj)
+            meshes = core.find_rigged_meshes(arm_obj, scene=context.scene)
             if not meshes:
                 raise ValueError("No mesh is rigged to this armature")
             frame_start, frame_end = _bake_range(context, settings)
@@ -148,6 +148,7 @@ class BTOB_OT_convert_all(bpy.types.Operator):
                     mesh_objs=meshes,
                     normalize_deform=settings.normalize_deform,
                     remove_source_weights=settings.remove_source_weights,
+                    bone_names=pending,
                 )
                 progress.update(3)
                 bake = core.bake_segments_animation(

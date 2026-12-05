@@ -242,6 +242,31 @@ def collect_armature_actions(arm_obj, all_actions=False):
     return actions
 
 
+def _reset_pose_bones(arm_obj):
+    """Reset every PoseBone transform and B-Bone pose offset to rest defaults.
+
+    Switching ``animation_data.action`` in Blender does not clear channels
+    that the new action does not key, so baking multiple actions sequentially
+    without resetting would bleed pose/bbone offsets from the previous action.
+    """
+    for pose_bone in arm_obj.pose.bones:
+        pose_bone.location = (0.0, 0.0, 0.0)
+        pose_bone.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        pose_bone.rotation_euler = (0.0, 0.0, 0.0)
+        pose_bone.rotation_axis_angle = (0.0, 0.0, 1.0, 0.0)
+        pose_bone.scale = (1.0, 1.0, 1.0)
+        pose_bone.bbone_curveinx = 0.0
+        pose_bone.bbone_curveinz = 0.0
+        pose_bone.bbone_curveoutx = 0.0
+        pose_bone.bbone_curveoutz = 0.0
+        pose_bone.bbone_rollin = 0.0
+        pose_bone.bbone_rollout = 0.0
+        pose_bone.bbone_easein = 0.0
+        pose_bone.bbone_easeout = 0.0
+        pose_bone.bbone_scalein = (1.0, 1.0, 1.0)
+        pose_bone.bbone_scaleout = (1.0, 1.0, 1.0)
+
+
 def assign_armature_action(arm_obj, action):
     """Make ``action`` (and its slot, on Slotted Actions) the active action.
 
@@ -358,6 +383,11 @@ def bake_segments_animation(
                 if arm_obj.animation_data
                 else None
             )
+            previous_use_nla = (
+                getattr(arm_obj.animation_data, "use_nla", True)
+                if arm_obj.animation_data
+                else True
+            )
             try:
                 actions = collect_armature_actions(arm_obj, all_actions=True)
                 if not actions:
@@ -365,7 +395,10 @@ def bake_segments_animation(
                     keyed, removed = _bake_range(start, end)
                     baked = list(keyed)
                     constraints_removed += removed
+                if arm_obj.animation_data is not None and actions:
+                    arm_obj.animation_data.use_nla = False
                 for act in actions:
+                    _reset_pose_bones(arm_obj)
                     assign_armature_action(arm_obj, act)
                     act_start, act_end = start, end
                     if frame_start is None and frame_end is None and act is not None:
@@ -381,6 +414,8 @@ def bake_segments_animation(
                     actions_baked.append(act.name)
             finally:
                 if arm_obj.animation_data is not None:
+                    arm_obj.animation_data.use_nla = previous_use_nla
+                    _reset_pose_bones(arm_obj)
                     arm_obj.animation_data.action = previous_action
                     if previous_slot is not None:
                         try:

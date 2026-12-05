@@ -22,7 +22,7 @@ class BTOB_OT_check_rig(bpy.types.Operator):
         arm_obj = _require_armature(self, context)
         if arm_obj is None:
             return {"CANCELLED"}
-        report = core.check_rig(arm_obj)
+        report = core.check_rig(arm_obj, scene=context.scene)
         findings = report["findings"]
         if not findings:
             self.report(

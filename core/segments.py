@@ -177,6 +177,19 @@ def collect_segment_specs(arm_obj, bone_names=None, deform_only=True, max_segmen
         # "out of date B-Bone segment data".
         bpy.context.view_layer.update()
 
+    for source in sources:
+        bone = bones[source]
+        if bone.length <= 1e-9:
+            raise ValueError("bone '{0}' has zero length".format(source))
+        count = override if override else int(bone.bbone_segments)
+        last_seg_name = segment_bone_name(source, count - 1)
+        if len(last_seg_name.encode("utf-8")) > 63:
+            raise ValueError(
+                "bone '{0}' name is too long for segment suffix (exceeds 63 bytes)".format(
+                    source
+                )
+            )
+
     last_segment_of = {
         src: segment_bone_name(
             src,

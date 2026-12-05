@@ -111,9 +111,9 @@ def _remove_segment_constraints(arm_obj, segment_names):
 def _revert_children(edit_bones, source, segments, sources):
     """Reparent the children of ``source``'s segments back to it.
 
-    Segments of ``source`` are about to be deleted and are skipped; a
-    ``<bone>_seg_00`` whose bone is not being reverted keeps its parent, it
-    belongs to a chain that stays converted. Returns the moved child names.
+    Segments of ``source`` are about to be deleted and are skipped; every other
+    child (including a still-converted child chain ``<child>_seg_00``) is moved
+    back under ``source`` so deleting ``segments`` never orphans it.
     """
     own = set(segments)
     moved = []
@@ -121,8 +121,6 @@ def _revert_children(edit_bones, source, segments, sources):
         if edit_bone.parent is None or edit_bone.parent.name not in own:
             continue
         if edit_bone.name in own:
-            continue
-        if edit_bone.name.endswith("_seg_00") and edit_bone.name[: -len("_seg_00")] not in sources:
             continue
         edit_bone.use_connect = False
         edit_bone.parent = edit_bones[source]

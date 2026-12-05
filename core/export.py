@@ -252,6 +252,7 @@ def export_rig(
     max_influences=DEFAULT_MAX_INFLUENCES,
     export_all_actions=False,
     disable_preserve_vol=True,
+    scene=None,
 ):
     """Export ``arm_obj`` and its meshes with the flags of ``preset``.
 
@@ -265,7 +266,7 @@ def export_rig(
     ``filepath``, ``add_leaf_bones``, ``max_influences``, ``capped_vertices``,
     ``export_all_actions`` and ``preserve_volume_disabled``.
     """
-    meshes = find_rigged_meshes(arm_obj) if mesh_objs is None else list(mesh_objs)
+    meshes = find_rigged_meshes(arm_obj, scene=scene) if mesh_objs is None else list(mesh_objs)
     if disable_preserve_vol:
         pv_disabled = disable_preserve_volume(arm_obj, mesh_objs=meshes)
     else:
@@ -286,17 +287,20 @@ def export_rig(
     )
 
     view_layer = bpy.context.view_layer
+    view_layer_objs = set(view_layer.objects)
     previous_active = view_layer.objects.active
     previous_mode = arm_obj.mode
-    previous_selection = [obj for obj in view_layer.objects if obj.select_get()]
+    previous_selection = [obj for obj in view_layer.objects if obj is not None and obj.select_get()]
     try:
         if arm_obj.mode != "OBJECT":
             view_layer.objects.active = arm_obj
             bpy.ops.object.mode_set(mode="OBJECT")
         for obj in view_layer.objects:
-            obj.select_set(False)
+            if obj is not None:
+                obj.select_set(False)
         for mesh_obj in meshes:
-            mesh_obj.select_set(True)
+            if mesh_obj in view_layer_objs:
+                mesh_obj.select_set(True)
         arm_obj.select_set(True)
         view_layer.objects.active = arm_obj
         if fmt == "FBX":
@@ -305,7 +309,8 @@ def export_rig(
             bpy.ops.export_scene.gltf(**kwargs)
     finally:
         for obj in view_layer.objects:
-            obj.select_set(obj in previous_selection)
+            if obj is not None:
+                obj.select_set(obj in previous_selection)
         view_layer.objects.active = previous_active
         if previous_mode != "OBJECT" and previous_active is not None:
             bpy.ops.object.mode_set(mode=previous_mode)
@@ -481,6 +486,7 @@ def export_copy(
     add_leaf_bones=False,
     max_influences=DEFAULT_MAX_INFLUENCES,
     disable_preserve_vol=True,
+    scene=None,
 ):
     """Non-destructive one-click export: duplicate rig + meshes, convert, bake, export, clean up.
 
@@ -494,21 +500,21 @@ def export_copy(
     every temporary object, mesh, armature and action, and restores the
     selection found on entry.
     """
-    from .bake import bake_segments_animation
+    from .bake import _reset_pose_bones, bake_segments_animation
     from .segments import convert_bbones_to_segments
     from .weights import transfer_bbone_weights
 
-    scene = bpy.context.scene
+    active_scene = bpy.context.scene if scene is None else scene
     view_layer = bpy.context.view_layer
-    meshes = find_rigged_meshes(arm_obj) if mesh_objs is None else list(mesh_objs)
+    meshes = find_rigged_meshes(arm_obj, scene=scene) if mesh_objs is None else list(mesh_objs)
     snapshot = {_action: _action_paths(_action) for _action in bpy.data.actions}
 
     previous_active = view_layer.objects.active
-    previous_selection = [obj for obj in view_layer.objects if obj.select_get()]
+    previous_selection = [obj for obj in view_layer.objects if obj is not None and obj.select_get()]
 
     arm_copy = arm_obj.copy()
     arm_copy.data = arm_obj.data.copy()
-    scene.collection.objects.link(arm_copy)
+    active_scene.collection.objects.link(arm_copy)
     action_copies, bake_targets = _copy_rig_animation(
         arm_obj, arm_copy, bake_all_actions
     )
@@ -517,7 +523,7 @@ def export_copy(
     for mesh_obj in meshes:
         m_copy = mesh_obj.copy()
         m_copy.data = mesh_obj.data.copy()
-        scene.collection.objects.link(m_copy)
+        active_scene.collection.objects.link(m_copy)
         for mod in m_copy.modifiers:
             if mod.type == "ARMATURE" and mod.object == arm_obj:
                 mod.object = arm_copy
@@ -525,15 +531,16 @@ def export_copy(
             m_copy.parent = arm_copy
         mesh_copies.append(m_copy)
 
-    f_start = scene.frame_start if frame_start is None else int(frame_start)
-    f_end = scene.frame_end if frame_end is None else int(frame_end)
+    f_start = active_scene.frame_start if frame_start is None else int(frame_start)
+    f_end = active_scene.frame_end if frame_end is None else int(frame_end)
 
     try:
         view_layer.update()
         # The bake must only ever see the copies selected: deselect everything
         # else so the original rig can never receive baked keys.
         for obj in view_layer.objects:
-            obj.select_set(False)
+            if obj is not None:
+                obj.select_set(False)
         arm_copy.select_set(True)
         view_layer.objects.active = arm_copy
 
@@ -549,14 +556,18 @@ def export_copy(
                 mesh_objs=mesh_copies,
                 normalize_deform=normalize_deform,
                 remove_source_weights=remove_source_weights,
+                bone_names=bone_names,
             )
         actions_baked = []
         if bake_targets:
             # One bake per duplicate, never the file-wide scan: the original
             # actions of the user stay out of reach.
-            for action_copy in bake_targets:
-                from .bake import assign_armature_action
+            from .bake import assign_armature_action
 
+            if arm_copy.animation_data is not None:
+                arm_copy.animation_data.use_nla = False
+            for action_copy in bake_targets:
+                _reset_pose_bones(arm_copy)
                 assign_armature_action(arm_copy, action_copy)
                 bake_segments_animation(
                     arm_copy,
@@ -568,6 +579,8 @@ def export_copy(
                     bake_all_actions=False,
                 )
                 actions_baked.append(action_copy.name)
+            if arm_copy.animation_data is not None:
+                arm_copy.animation_data.use_nla = True
         else:
             bake_segments_animation(
                 arm_copy,
@@ -587,6 +600,7 @@ def export_copy(
             max_influences=max_influences,
             export_all_actions=bake_all_actions,
             disable_preserve_vol=disable_preserve_vol,
+            scene=active_scene,
         )
         report["non_destructive"] = True
         report["armature"] = arm_obj.name
@@ -594,6 +608,12 @@ def export_copy(
         _verify_original_actions_intact(snapshot)
         return report
     finally:
+        # Clear active pointer before removing arm_copy so view_layer.objects
+        # never retains a dangling None slot during selection restore.
+        try:
+            view_layer.objects.active = previous_active
+        except (ReferenceError, RuntimeError):
+            view_layer.objects.active = None
         for m_copy in mesh_copies:
             m_data = m_copy.data
             bpy.data.objects.remove(m_copy, do_unlink=True)
@@ -621,8 +641,10 @@ def export_copy(
             except (ReferenceError, RuntimeError):
                 pass
         try:
+            view_layer.update()
             for obj in view_layer.objects:
-                obj.select_set(obj in previous_selection)
+                if obj is not None:
+                    obj.select_set(obj in previous_selection)
             view_layer.objects.active = previous_active
         except (ReferenceError, RuntimeError):
             pass

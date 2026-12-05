@@ -24,21 +24,31 @@ class BTOB_OT_transfer_weights(bpy.types.Operator):
         arm_obj = _require_armature(self, context)
         if arm_obj is None:
             return {"CANCELLED"}
-        if not _converted_bone_names(arm_obj):
+        if not _converted_bone_names(arm_obj, deform_only=False):
             self.report({"ERROR"}, "No converted segments: convert the bendy bones first")
             return {"CANCELLED"}
-        meshes = core.find_rigged_meshes(arm_obj)
+        meshes = core.find_rigged_meshes(arm_obj, scene=context.scene)
         if not meshes:
             self.report({"ERROR"}, "No mesh is rigged to this armature")
             return {"CANCELLED"}
         try:
             settings = _settings(context)
+            selected_only = bool(settings.selected_bones_only)
+            sources = (
+                _converted_bone_names(arm_obj, selected_only=True, deform_only=False)
+                if selected_only
+                else None
+            )
+            if selected_only and not sources:
+                self.report({"ERROR"}, "No converted bendy bone selected")
+                return {"CANCELLED"}
             with _Progress(len(meshes)) as progress:
                 report = core.transfer_bbone_weights(
                     arm_obj,
                     mesh_objs=meshes,
                     normalize_deform=settings.normalize_deform,
                     remove_source_weights=settings.remove_source_weights,
+                    bone_names=sources,
                 )
                 progress.update(len(meshes))
         except (ValueError, RuntimeError, AttributeError, TypeError) as exc:
@@ -69,7 +79,7 @@ class BTOB_OT_limit_influences(bpy.types.Operator):
         arm_obj = _require_armature(self, context)
         if arm_obj is None:
             return {"CANCELLED"}
-        meshes = core.find_rigged_meshes(arm_obj)
+        meshes = core.find_rigged_meshes(arm_obj, scene=context.scene)
         if not meshes:
             self.report({"ERROR"}, "No mesh is rigged to this armature")
             return {"CANCELLED"}
@@ -77,7 +87,7 @@ class BTOB_OT_limit_influences(bpy.types.Operator):
             settings = _settings(context)
             with _Progress(len(meshes)) as progress:
                 report = core.limit_vertex_influences(
-                    arm_obj, max_influences=settings.max_influences
+                    arm_obj, mesh_objs=meshes, max_influences=settings.max_influences
                 )
                 progress.update(len(meshes))
         except (ValueError, RuntimeError, AttributeError, TypeError) as exc:

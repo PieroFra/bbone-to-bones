@@ -17,7 +17,8 @@ $pyFiles = @(
   (Join-Path $root 'core\revert.py'),
   (Join-Path $root 'core\weights.py'),
   (Join-Path $root 'core\bake.py'),
-  (Join-Path $root 'core\export.py')
+  (Join-Path $root 'core\export.py'),
+  (Join-Path $root 'core\diagnostics.py')
 ) + @(Get-ChildItem (Join-Path $root 'ui\*.py') | ForEach-Object { $_.FullName })
 & $py -m py_compile $pyFiles
 if ($LASTEXITCODE -ne 0) { throw "GATE1_FAIL" }
@@ -50,13 +51,22 @@ $suites = @(
   'tests\test_revert_all_actions_suite.py',
   'tests\test_check_rig_suite.py',
   'tests\test_preflight_suite.py',
-  'tests\test_compat_suite.py'
+  'tests\test_compat_suite.py',
+  'tests\test_bug_hunt_suite.py'
 )
 $totalPassed = 0; $totalFailed = 0
 foreach ($s in $suites) {
-  $out = & $blender -b -noaudio --python (Join-Path $root $s) 2>&1
+  $prevEA = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $out = & $blender -b -noaudio --python (Join-Path $root $s) 2>&1
+    $suiteExit = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $prevEA
+  }
   $verdict = $out | Select-String 'RISULTATO passati=' | Select-Object -Last 1
   Write-Host "$s => $($verdict.Line)"
+  if ($suiteExit -ne 0) { throw "GATE2_FAIL | $s exit=$suiteExit" }
   if ($verdict.Line -match 'passati=(\d+) falliti=(\d+) totale=(\d+)') {
     $p = [int]$Matches[1]; $f = [int]$Matches[2]; $t = [int]$Matches[3]
     if ($p + $f -ne $t) { throw "GATE2_FAIL | $s inconsistent verdict: $p + $f != $t" }
@@ -73,9 +83,16 @@ Write-Host '=== GATE 2b: UI probe ==='
 $probe = Join-Path $PSScriptRoot 'btob_ui_probe.py'
 $uiCheck = Join-Path $PSScriptRoot 'ui_math_check.py'
 $outDir = Join-Path $env:TEMP 'btob_gui'
-$probeOut = & $blender --factory-startup --no-window-focus --python $probe 2>&1
+$prevEA = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try {
+  $probeOut = & $blender --factory-startup --no-window-focus --python $probe 2>&1
+  $probeExit = $LASTEXITCODE
+} finally {
+  $ErrorActionPreference = $prevEA
+}
 $probeOut | Select-String 'UI_SUMMARY' | ForEach-Object { Write-Host $_.Line }
-if ($LASTEXITCODE -ne 0) { throw "GATE2B_FAIL | probe exit=$LASTEXITCODE" }
+if ($probeExit -ne 0) { throw "GATE2B_FAIL | probe exit=$probeExit" }
 $summaryLines = @($probeOut | Select-String 'UI_SUMMARY .*flagged=0')
 if ($summaryLines.Count -lt 2) { throw 'GATE2B_FAIL | UI_SUMMARY flagged=0 missing (it and en)' }
 & $py $uiCheck $outDir
