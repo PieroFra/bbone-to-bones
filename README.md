@@ -3,7 +3,7 @@
 [![Blender](https://img.shields.io/badge/Blender-4.2%20LTS%20%7C%205.x-orange)](https://www.blender.org)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue)](LICENSE)
 [![Version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
-[![Tests](https://img.shields.io/badge/Tests-15%20suite%20%2F%20131%20checks-brightgreen)](tools/scripts/run_gates.ps1)
+[![Tests](https://img.shields.io/badge/Tests-16%20suites%20%2F%20143%20checks-brightgreen)](tools/scripts/run_gates.ps1)
 [![Godot](https://img.shields.io/badge/Godot-4.7.2%20%7C%204.3-478cbf)](tests/run.py)
 [![Unity](https://img.shields.io/badge/Unity-6000.6.6f1-black)](tests/run.py)
 [![Unreal](https://img.shields.io/badge/Unreal-FBX%20%26%20glTF-0e1128)](tests/run.py)
@@ -11,17 +11,35 @@
 
 Converts Blender Bendy Bones (B-Bones) into standard deform bone chains, with automatic weight transfer, animation baking, and export presets for **Unity**, **Unreal Engine**, and **Godot**.
 
-**v1.0.0 demo video:**
+## Quick Install
+
+- **Recommended Blender Version:** **Blender 5.2 LTS** (tested locally & CI) · **Minimum:** **Blender 4.2 LTS**.
+
+1. **Blender Extensions (Recommended):** open `Edit > Preferences > Get Extensions`, search **BBone to Bones** ([extensions.blender.org/add-ons/bbone-to-bones](https://extensions.blender.org/add-ons/bbone-to-bones/)), and click **Install**.
+2. **GitHub Release ZIP (Alternative):** download [bbone_to_bones-1.0.0.zip](https://github.com/PieroFra/bbone-to-bones/releases/download/v1.0.0/bbone_to_bones-1.0.0.zip) from the [v1.0.0 Release](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.0), then install via `Edit > Preferences > Add-ons > Install from Disk...` (or `Get Extensions > Install from Disk...`).
+3. Enable **BBone to Bones** and open **3D Viewport > Sidebar (`N`) > BBone to Bones**.
+
+## Short Demo
 
 https://github.com/user-attachments/assets/3f188918-f509-4a3e-bc65-c17692b87a5e
 
 [Download the v1.0.0 Release](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.0)
 
-## Quick Install
+## Concrete Example of the Result
 
-1. Download [bbone_to_bones-1.0.0.zip](https://github.com/PieroFra/bbone-to-bones/releases/download/v1.0.0/bbone_to_bones-1.0.0.zip) from the [v1.0.0 Release](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.0).
-2. In Blender: `Edit > Preferences > Add-ons > Install from Disk` and select the zip.
-3. Enable **BBone to Bones** and open the `BBone to Bones` tab in the 3D Viewport Sidebar.
+Verified on `tests/fixture.blend` (`RigTest`, `13` bones / `12` Bendy Bones) in Blender `5.2.0 LTS`:
+
+- **Before:** `12` Bendy Bones (`bbone_segments = 8`, non-exportable curve deformation).
+- **After (`Convert All`):** `96` parented `<name>_seg_00..07` deform bones (`13 -> 109` total bones), skin weights blended across curved joints within `< 0.001 m` (`9.90e-07 m` max delta), deform influences capped (`<= 4`), and `btob.export_rig` exports an engine-ready `GODOT` `.glb` (`206,336` bytes).
+- **Reversible (`Revert to BBones`):** removes generated segment bones and restores the exact `13` original Bendy Bones and weights (`109 -> 13`).
+
+## Release & Publication Status
+
+| Channel | Status |
+|---|---|
+| **Blender Extensions** | `v1.0.0` — **Approved & Live** on [extensions.blender.org/add-ons/bbone-to-bones](https://extensions.blender.org/add-ons/bbone-to-bones/) (Min Blender `4.2.0`) |
+| **GitHub Release** | [`v1.0.0`](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.0) (`bbone_to_bones-1.0.0.zip` + SHA256) |
+| **Local Validated** | `v1.0.0` (HEAD `e157c8d`) — `16` suites / `143` checks on Blender `5.2.0 LTS` (`ALL_GATES_OK`, UI probe IT/EN `flagged=0`, clean install & `0.3.0 -> 1.0.0` upgrade verified) |
 
 ## Key Features
 
@@ -55,7 +73,7 @@ test-enforced guarantees.
 - **`btob.check_rig` is read-only**: it names what is wrong in a converted rig
   in one line and never modifies it, with an explicit path for LOD changes.
 - **Honest numbers**: the test counts quoted in this README come from the gate
-  log (15 suites, 131 checks on Blender 5.2), not from estimates.
+  log (`16 suites, 143 checks` on Blender 5.2), not from estimates.
 
 ## Usage (3D Viewport > Sidebar > BBone to Bones)
 
@@ -81,8 +99,8 @@ Run the deterministic headless test suite (builds its own multi-chain B-Bone fix
 blender -b -noaudio --python tests/run.py
 ```
 
-The full gate runs every suite in `tests/` (15 suites, 131 checks, measured from the
-gate log on Blender 5.2: 24+6+9+9+12+15+2+4+3+10+3+3+11+13+7), the UI probe
+The full gate runs every suite in `tests/` (`16` suites, `143` checks, measured from
+`tools\scripts\run_gates.ps1` on Blender 5.2: `GATE2 totals suites=16 passed=143 failed=0`), the UI probe
 (`UI_SUMMARY ... flagged=0` for both languages) and packaging + clean-install
 validation, closing with `ALL_GATES_OK`:
 
