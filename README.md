@@ -2,7 +2,7 @@
 
 [![Blender](https://img.shields.io/badge/Blender-4.2%20LTS%20%7C%205.x-orange)](https://www.blender.org)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.1-blue)](CHANGELOG.md)
 [![Tests](https://img.shields.io/badge/Tests-16%20suites%20%2F%20143%20checks-brightgreen)](tools/scripts/run_gates.ps1)
 [![Godot](https://img.shields.io/badge/Godot-4.7.2%20%7C%204.3-478cbf)](tests/run.py)
 [![Unity](https://img.shields.io/badge/Unity-6000.6.6f1-black)](tests/run.py)
@@ -16,14 +16,14 @@ Converts Blender Bendy Bones (B-Bones) into standard deform bone chains, with au
 - **Recommended Blender Version:** **Blender 5.2 LTS** (tested locally & CI) · **Minimum:** **Blender 4.2 LTS**.
 
 1. **Blender Extensions (Recommended):** open `Edit > Preferences > Get Extensions`, search **BBone to Bones** ([extensions.blender.org/add-ons/bbone-to-bones](https://extensions.blender.org/add-ons/bbone-to-bones/)), and click **Install**.
-2. **GitHub Release ZIP (Alternative):** download [bbone_to_bones-1.0.0.zip](https://github.com/PieroFra/bbone-to-bones/releases/download/v1.0.0/bbone_to_bones-1.0.0.zip) from the [v1.0.0 Release](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.0), then install via `Edit > Preferences > Add-ons > Install from Disk...` (or `Get Extensions > Install from Disk...`).
+2. **GitHub Release ZIP (Alternative):** download [bbone_to_bones-1.0.1.zip](https://github.com/PieroFra/bbone-to-bones/releases/download/v1.0.1/bbone_to_bones-1.0.1.zip) from the [v1.0.1 Release](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.1), then install via `Edit > Preferences > Add-ons > Install from Disk...` (or `Get Extensions > Install from Disk...`).
 3. Enable **BBone to Bones** and open **3D Viewport > Sidebar (`N`) > BBone to Bones**.
 
 ## Short Demo
 
 https://github.com/user-attachments/assets/3f188918-f509-4a3e-bc65-c17692b87a5e
 
-[Download the v1.0.0 Release](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.0)
+[Download the v1.0.1 Release](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.1)
 
 ## Concrete Example of the Result
 
@@ -37,9 +37,9 @@ Verified on `tests/fixture.blend` (`RigTest`, `13` bones / `12` Bendy Bones) in 
 
 | Channel | Status |
 |---|---|
-| **Blender Extensions** | `v1.0.0` — **Approved & Live** on [extensions.blender.org/add-ons/bbone-to-bones](https://extensions.blender.org/add-ons/bbone-to-bones/) (Min Blender `4.2.0`) |
-| **GitHub Release** | [`v1.0.0`](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.0) (`bbone_to_bones-1.0.0.zip` + SHA256) |
-| **Local Validated** | `v1.0.0` (HEAD `e157c8d`) — `16` suites / `143` checks on Blender `5.2.0 LTS` (`ALL_GATES_OK`, UI probe IT/EN `flagged=0`, clean install & `0.3.0 -> 1.0.0` upgrade verified) |
+| **Blender Extensions** | `v1.0.1` — **Approved & Live** on [extensions.blender.org/add-ons/bbone-to-bones](https://extensions.blender.org/add-ons/bbone-to-bones/) (Min Blender `4.2.0`) |
+| **GitHub Release** | [`v1.0.1`](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.1) (`bbone_to_bones-1.0.1.zip` + SHA256) |
+| **Local Validated** | `v1.0.1` (HEAD `3de8126`) — `16` suites / `143` checks on Blender `5.2.0 LTS` (`ALL_GATES_OK`, UI probe IT/EN `flagged=0`, clean install & `0.3.0 -> 1.0.0` upgrade verified) |
 
 ## Key Features
 
@@ -132,6 +132,10 @@ This addon converts Bendy Bones to standard deform bone chains, supports weight 
 - Conversion creates chains with `use_connect=False`.
 - Revert to BBones requires the generated segments to exist.
 - The B-Bone curve is approximated using finite segments (pose tolerance < 0.001 m).
+
+## Feedback & Reviews
+
+If BBone to Bones saves you time, please consider leaving a rating or review on [Blender Extensions](https://extensions.blender.org/add-ons/bbone-to-bones/) — it helps other riggers find the addon. Bug reports and feature suggestions are welcome on [GitHub Issues](https://github.com/PieroFra/bbone-to-bones/issues).
 
 ## Credits / Support / Report a bug
 
