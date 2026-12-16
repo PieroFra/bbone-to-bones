@@ -37,6 +37,8 @@ if ($LASTEXITCODE -ne 0) { throw 'HARDCODED_FAIL' }
 # The numbers quoted in AGENTS.md and README.md come from this log.
 Write-Host '=== GATE 2: suite ==='
 $suites = @(
+  'tests\test_export_sanitizer_suite.py',
+  'tests\test_adaptive_lod_suite.py',
   'tests\run.py',
   'tests\test_revert_suite.py',
   'tests\test_core_segments_revert_suite.py',

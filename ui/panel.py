@@ -152,21 +152,30 @@ class VIEW3D_PT_BBoneToBones(bpy.types.Panel):
         box.operator("btob.check_rig", text="Check Rig", icon="VIEWZOOM")
 
     def _lod_pending(self, arm_obj, settings):
-        """True when ``Max Segments`` would resample chains that exist."""
+        """True when the segment budget would resample chains that exist.
+
+        The plan comes from ``core.resolve_chain_segment_counts``, the same
+        call the conversion makes, so the warning follows ``Segment Budget``
+        instead of comparing against ``Max Segments`` alone.
+        """
         bones = arm_obj.data.bones
-        override = int(getattr(settings, "max_segments", 0))
-        for bone in bones:
-            if core.segment_bone_name(bone.name, 0) not in bones:
-                continue
-            existing = core.existing_segment_count(bones, bone.name)
-            planned = (
-                override
-                if override >= 2
-                else int(getattr(bone, "bbone_segments", 1))
-            )
-            if planned != existing:
-                return True
-        return False
+        converted_sources = [
+            bone.name for bone in bones if core.segment_bone_name(bone.name, 0) in bones
+        ]
+        if not converted_sources:
+            return False
+        planned_counts = core.resolve_chain_segment_counts(
+            arm_obj,
+            converted_sources,
+            mode=str(getattr(settings, "segment_budget_mode", "NATIVE_OR_CAP")),
+            max_segments=int(getattr(settings, "max_segments", 0)),
+            max_error_m=float(getattr(settings, "adaptive_error_mm", 2.0)) / 1000.0,
+            total_bone_budget=int(getattr(settings, "target_total_bones", 60)),
+        )
+        return any(
+            planned != core.existing_segment_count(bones, source)
+            for source, planned in planned_counts.items()
+        )
 
     def draw_preflight(self, layout, arm_obj, settings):
         """Compact pre-flight diagnostics before conversion/export.
@@ -214,6 +223,12 @@ class VIEW3D_PT_BBoneToBones(bpy.types.Panel):
         col.label(text="1. Segments & Weights", icon="BONE_DATA")
         col.prop(settings, "deform_bones_only", text="Deform Bones Only")
         col.prop(settings, "max_segments", text="Max Segments")
+        budget_mode = str(getattr(settings, "segment_budget_mode", "NATIVE_OR_CAP"))
+        col.prop(settings, "segment_budget_mode", text="Segment Budget")
+        if budget_mode == "ADAPTIVE_ERROR":
+            col.prop(settings, "adaptive_error_mm", text="Max Curve Err (mm)")
+        elif budget_mode == "TARGET_TOTAL_BONES":
+            col.prop(settings, "target_total_bones", text="Target Total Bones")
         col.prop(settings, "selected_bones_only", text="Selected Bones Only")
         col.prop(settings, "add_live_follow", text="Live Follow Preview")
         if state["pending_bbones"] == 0 and state["converted_bbones"] > 0:
@@ -272,6 +287,8 @@ class VIEW3D_PT_BBoneToBones(bpy.types.Panel):
         col.prop(settings, "export_path", text="")
         col.prop(settings, "add_leaf_bones")
         col.prop(settings, "disable_preserve_volume", text="Linear Skin (LBS)")
+        col.prop(settings, "export_clean_names", text="Export Clean Names")
+        col.prop(settings, "flatten_deform_hierarchy", text="Flatten Deform")
         col.operator("btob.export_rig", text="Export Rig", icon="EXPORT")
         col.operator("btob.export_copy", text="Export Copy (Safe)", icon="DUPLICATE")
 

@@ -32,7 +32,14 @@ settings and a cheap rig fingerprint, so ``ui/panel.py`` never scans
 import bpy
 
 from .bake import CONSTRAINT_NAME, collect_armature_actions
-from .segments import existing_segment_count, segment_bone_name
+from .segments import (
+    BONE_MAX_SEGMENTS_KEY,
+    NATIVE_OR_CAP,
+    estimate_chain_curvature_error,
+    existing_segment_count,
+    resolve_chain_segment_counts,
+    segment_bone_name,
+)
 from .weights import find_rigged_meshes
 
 # At most this many names are listed inline in a finding message.
@@ -299,15 +306,30 @@ PREFLIGHT_CACHE_STATS = {"hits": 0, "misses": 0}
 _PREFLIGHT_CACHE = {"key": None, "report": None}
 
 
+def _bone_max_segments(bone):
+    """Custom per-bone segment cap of ``bone`` as an int, or ``None`` when unset."""
+    getter = getattr(bone, "get", None)
+    if getter is None:
+        return None
+    value = getter(BONE_MAX_SEGMENTS_KEY)
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return str(value)
+
+
 def _rig_fingerprint(arm_obj, settings, scene):
     """Cheap comparable fingerprint of everything ``preflight_check`` reads.
 
-    Covers the armature bones (bendy state, deform flag, conversion), the
-    rigged meshes (vertex/group counts, armature modifier flags) and the
-    settings that change the planned conversion. Vertex weights themselves
-    are the expensive part and are intentionally NOT hashed here: they are
-    protected by the mesh pointer plus the group/vertex counts (see the
-    module-level notes on the cache).
+    Covers the armature bones (bendy state, deform flag, conversion, per-bone
+    segment cap), the rigged meshes (vertex/group counts, armature modifier
+    flags) and the settings that change the planned conversion (segment budget
+    mode, adaptive tolerance, bone budget). Vertex weights themselves are the
+    expensive part and are intentionally NOT hashed here: they are protected by
+    the mesh pointer plus the group/vertex counts (see the module-level notes
+    on the cache).
     """
     bones = arm_obj.data.bones
     bone_state = tuple(
@@ -316,6 +338,7 @@ def _rig_fingerprint(arm_obj, settings, scene):
             int(getattr(bone, "bbone_segments", 1)),
             bool(getattr(bone, "use_deform", True)),
             "{0}_seg_00".format(bone.name) in bones,
+            _bone_max_segments(bone),
         )
         for bone in bones
         if int(getattr(bone, "bbone_segments", 1)) > 1
@@ -345,6 +368,9 @@ def _rig_fingerprint(arm_obj, settings, scene):
         bool(getattr(settings, "deform_bones_only", True)),
         int(getattr(settings, "max_segments", 0)),
         int(getattr(settings, "max_influences", 4)),
+        str(getattr(settings, "segment_budget_mode", NATIVE_OR_CAP)),
+        round(float(getattr(settings, "adaptive_error_mm", 2.0)), 4),
+        int(getattr(settings, "target_total_bones", 60)),
     ) if settings is not None else None
     return (bone_state, tuple(mesh_state), settings_state)
 
@@ -374,21 +400,31 @@ def preflight_check(arm_obj, settings=None, scene=None):
     Read-only companion of :func:`check_rig` for the sidebar: it counts the
     convertible bendy bones (not yet converted, filtered by the
     ``deform_bones_only`` setting), the segments the conversion would create
-    (``max_segments`` override included), the rigged meshes, whether any
-    armature modifier keeps ``use_deform_preserve_volume`` enabled and how
-    many vertices carry more than :data:`PREFLIGHT_INFLUENCE_LIMIT` non-zero
-    deform influences. Every mesh vertex set is visited exactly once.
+    (``max_segments`` override and segment budget mode included), the rigged
+    meshes, whether any armature modifier keeps
+    ``use_deform_preserve_volume`` enabled and how many vertices carry more
+    than :data:`PREFLIGHT_INFLUENCE_LIMIT` non-zero deform influences. Every
+    mesh vertex set is visited exactly once.
+
+    The planned counts come from
+    :func:`core.segments.resolve_chain_segment_counts`, the same call the
+    conversion performs, so the sidebar never promises a chain length the
+    operator would not build. ``est_max_curve_err_m`` is the worst curvature
+    error of those chains in meters.
 
     Returns a dict with ``armature``, ``convertible`` (count),
     ``convertible_names``, ``planned_segments``, ``rigged_meshes`` (names),
-    ``preserve_volume``, ``verts_over_influences`` and ``healthy``.
+    ``preserve_volume``, ``verts_over_influences``, ``influence_limit``,
+    ``est_max_curve_err_m``, ``segment_budget_mode`` and ``healthy``.
     """
     bones = arm_obj.data.bones
     deform_only = bool(getattr(settings, "deform_bones_only", True))
     max_seg = int(getattr(settings, "max_segments", 0))
+    budget_mode = str(getattr(settings, "segment_budget_mode", NATIVE_OR_CAP))
+    adaptive_error_mm = float(getattr(settings, "adaptive_error_mm", 2.0))
+    target_total_bones = int(getattr(settings, "target_total_bones", 60))
 
     convertible_names = []
-    planned_segments = 0
     for bone in bones:
         native = int(getattr(bone, "bbone_segments", 1))
         if native <= 1:
@@ -398,7 +434,27 @@ def preflight_check(arm_obj, settings=None, scene=None):
         if deform_only and not bool(getattr(bone, "use_deform", True)):
             continue
         convertible_names.append(bone.name)
-        planned_segments += max_seg if max_seg >= 2 else native
+
+    counts = resolve_chain_segment_counts(
+        arm_obj,
+        convertible_names,
+        mode=budget_mode,
+        max_segments=max_seg,
+        max_error_m=adaptive_error_mm / 1000.0,
+        total_bone_budget=target_total_bones,
+    )
+    planned_segments = sum(counts.values())
+
+    pose = getattr(arm_obj, "pose", None)
+    pose_bones = pose.bones if pose is not None else {}
+    est_max_curve_err_m = 0.0
+    for name in convertible_names:
+        pose_bone = pose_bones.get(name)
+        if pose_bone is None:
+            continue
+        error = estimate_chain_curvature_error(bones[name], pose_bone, counts[name])
+        if error > est_max_curve_err_m:
+            est_max_curve_err_m = error
 
     rigged_meshes = find_rigged_meshes(arm_obj, scene)
     deform_names = {
@@ -443,6 +499,8 @@ def preflight_check(arm_obj, settings=None, scene=None):
         "preserve_volume": preserve_volume,
         "verts_over_influences": verts_over_influences,
         "influence_limit": limit,
+        "est_max_curve_err_m": float(est_max_curve_err_m),
+        "segment_budget_mode": budget_mode,
         "healthy": not preserve_volume and verts_over_influences == 0,
     }
 

@@ -27,7 +27,10 @@ class BTOB_OT_convert_segments(bpy.types.Operator):
         arm_obj = _require_armature(self, context)
         if arm_obj is None:
             return {"CANCELLED"}
+        orig_mode = arm_obj.mode
         try:
+            if orig_mode != "OBJECT":
+                bpy.ops.object.mode_set(mode="OBJECT")
             settings = _settings(context)
             selected_only = bool(settings.selected_bones_only)
             deform_only = bool(getattr(settings, "deform_bones_only", True))
@@ -48,6 +51,15 @@ class BTOB_OT_convert_segments(bpy.types.Operator):
                     bone_names=pending,
                     deform_only=deform_only,
                     max_segments=int(getattr(settings, "max_segments", 0)),
+                    segment_budget_mode=str(
+                        getattr(settings, "segment_budget_mode", "NATIVE_OR_CAP")
+                    ),
+                    adaptive_error_mm=float(
+                        getattr(settings, "adaptive_error_mm", 2.0)
+                    ),
+                    target_total_bones=int(
+                        getattr(settings, "target_total_bones", 60)
+                    ),
                 )
                 progress.update(len(pending))
             if bool(getattr(settings, "add_live_follow", True)) and report["converted"]:
@@ -60,6 +72,13 @@ class BTOB_OT_convert_segments(bpy.types.Operator):
             core.preflight_cache_clear()
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        finally:
+            if orig_mode != "OBJECT" and arm_obj.mode != orig_mode:
+                try:
+                    context.view_layer.objects.active = arm_obj
+                    bpy.ops.object.mode_set(mode=orig_mode)
+                except RuntimeError:
+                    pass
         core.preflight_cache_clear()
         self.report(
             {"INFO"},
@@ -120,7 +139,10 @@ class BTOB_OT_convert_all(bpy.types.Operator):
         arm_obj = _require_armature(self, context)
         if arm_obj is None:
             return {"CANCELLED"}
+        orig_mode = arm_obj.mode
         try:
+            if orig_mode != "OBJECT":
+                bpy.ops.object.mode_set(mode="OBJECT")
             settings = _settings(context)
             deform_only = bool(getattr(settings, "deform_bones_only", True))
             pending = _pending_bone_names(
@@ -141,6 +163,15 @@ class BTOB_OT_convert_all(bpy.types.Operator):
                     bone_names=pending,
                     deform_only=deform_only,
                     max_segments=int(getattr(settings, "max_segments", 0)),
+                    segment_budget_mode=str(
+                        getattr(settings, "segment_budget_mode", "NATIVE_OR_CAP")
+                    ),
+                    adaptive_error_mm=float(
+                        getattr(settings, "adaptive_error_mm", 2.0)
+                    ),
+                    target_total_bones=int(
+                        getattr(settings, "target_total_bones", 60)
+                    ),
                 )
                 progress.update(2)
                 weights = core.transfer_bbone_weights(
@@ -166,6 +197,13 @@ class BTOB_OT_convert_all(bpy.types.Operator):
             core.preflight_cache_clear()
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        finally:
+            if orig_mode != "OBJECT" and arm_obj.mode != orig_mode:
+                try:
+                    context.view_layer.objects.active = arm_obj
+                    bpy.ops.object.mode_set(mode=orig_mode)
+                except RuntimeError:
+                    pass
         core.preflight_cache_clear()
         self.report(
             {"INFO"},

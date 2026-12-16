@@ -156,3 +156,49 @@ class BBoneToBonesSettings(bpy.types.PropertyGroup):
         subtype="FILE_PATH",
         default="rig_export.fbx",
     )
+    export_clean_names: bpy.props.BoolProperty(
+        name="Export Clean Names",
+        description="Strip DEF-/DEF_ prefixes and engine-unsafe characters on the exported copy",
+        default=False,
+    )
+    flatten_deform_hierarchy: bpy.props.BoolProperty(
+        name="Flatten Deform",
+        description="Bypass non-deforming parents on the exported copy so deform bones chain directly",
+        default=False,
+    )
+    segment_budget_mode: bpy.props.EnumProperty(
+        name="Segment Budget",
+        description="Policy for choosing segment counts per B-Bone chain",
+        items=(
+            (
+                "NATIVE_OR_CAP",
+                "Native / Max",
+                "Use bone bbone_segments, btob_max_segments, or Max Segments cap",
+            ),
+            (
+                "ADAPTIVE_ERROR",
+                "Adaptive Error",
+                "Minimize segments per chain within Max Curve Err (mm)",
+            ),
+            (
+                "TARGET_TOTAL_BONES",
+                "Target Total Bones",
+                "Distribute a total deform bone budget by chain curvature",
+            ),
+        ),
+        default="NATIVE_OR_CAP",
+    )
+    adaptive_error_mm: bpy.props.FloatProperty(
+        name="Max Curve Err (mm)",
+        description="Maximum allowed rest curve drift in millimeters for Adaptive Error mode",
+        default=2.0,
+        min=0.1,
+        max=50.0,
+    )
+    target_total_bones: bpy.props.IntProperty(
+        name="Target Total Bones",
+        description="Target total deform bones for Target Total Bones budget mode",
+        default=60,
+        min=4,
+        max=512,
+    )

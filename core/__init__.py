@@ -8,7 +8,7 @@ this code; they must never implement math themselves.
 
 # Single source of truth for the package version (mirrors blender_manifest.toml
 # and bl_info in ../__init__.py; keep all three in sync on every release).
-VERSION = (1, 0, 1)
+VERSION = (1, 1, 0)
 
 # Tolerances used by the numeric contract between the conversion and its tests.
 HEAD_MATCH_TOLERANCE = 1e-5  # Fase 1: segment heads on the bbone curve.
@@ -16,11 +16,15 @@ POSE_MATCH_MAX_ERROR = 0.001  # Fase 2/3: max 1 mm between posed meshes.
 
 # Public Fase 1 API: bendy bones -> chains of regular bones.
 from .segments import (  # noqa: E402  (after the shared constants on purpose)
+    SEGMENT_BUDGET_MODES,
     collect_segment_specs,
     convert_bbones_to_segments,
+    estimate_chain_curvature_error,
     existing_segment_count,
     is_convertible_bone,
     resample_frames,
+    resolve_chain_segment_counts,
+    resolve_max_segments,
     segment_bone_name,
 )
 from .revert import revert_segments_to_bbones  # noqa: E402  (Fase 1 revert)
@@ -65,5 +69,7 @@ from .export import (  # noqa: E402  (same reason: keep constants first)
     disable_preserve_volume,
     export_copy,
     export_rig,
+    flatten_non_deform_parents,
     limit_vertex_influences,
+    sanitize_export_bone_names,
 )

@@ -4,6 +4,16 @@ All notable changes to BBone to Bones are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-16
+
+### Added
+
+- **Export Bone-Name Sanitizer (`core/export.py::sanitize_export_bone_names`, `export_clean_names`)**: non-destructive cleanup on the export copy stripping `DEF-`/`DEF_` prefixes (case-insensitive), replacing engine-unsafe characters with `_`, collapsing/trimming `_`, falling back to `bone`, deduplicating deterministically (`_01`, `_02`, ...), enforcing Blender's 63-byte UTF-8 limit on character boundaries, and remapping bones (cycle-safe two-pass), constraints, mesh vertex groups, and both Blender 4.2 legacy `fcurves` and 5.x slotted `channelbags` (`"` and `'` quote-safe).
+- **Flat Deform Hierarchy (`core/export.py::flatten_non_deform_parents`, `flatten_deform_hierarchy`)**: single Edit Mode pass on the export copy before baking, reparenting deforming bones onto their nearest deforming ancestor (`use_connect = False`) so intermediate non-deform control/helper bones do not survive as empty hierarchy nodes.
+- **Curvature-Adaptive Segment Budget & Per-Chain Override (`core/segments.py`, `core/diagnostics.py`)**: added `estimate_chain_curvature_error` and `resolve_chain_segment_counts` supporting `NATIVE_OR_CAP` (default, honoring per-bone custom property `btob_max_segments`), `ADAPTIVE_ERROR` (`adaptive_error_mm`), and `TARGET_TOTAL_BONES` (`target_total_bones`), plus `est_max_curve_err_m` and `segment_budget_mode` in `preflight_check` and `_rig_fingerprint`.
+- **Tests**: added `tests/test_export_sanitizer_suite.py` (5 checks) and `tests/test_adaptive_lod_suite.py` (5 checks, including Before/After adaptive LOD benchmark with `<= 0.001 m` pose match).
+- **Local Gate**: `18` suites, `153` checks passed, `0` failed (`GATE2 totals suites=18 passed=153 failed=0`), UI probe `48` labels IT/EN (`flagged=0`, `UI_PROBE_MATH_OK`), `ALL_GATES_OK | zip=bbone_to_bones-1.1.0.zip`.
+
 ## [1.0.1] - 2026-12-14
 
 ### Fixed

@@ -2,8 +2,8 @@
 
 [![Blender](https://img.shields.io/badge/Blender-4.2%20LTS%20%7C%205.x-orange)](https://www.blender.org)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.1-blue)](CHANGELOG.md)
-[![Tests](https://img.shields.io/badge/Tests-16%20suites%20%2F%20143%20checks-brightgreen)](tools/scripts/run_gates.ps1)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
+[![Tests](https://img.shields.io/badge/Tests-18%20suites%20%2F%20153%20checks-brightgreen)](tools/scripts/run_gates.ps1)
 [![Godot](https://img.shields.io/badge/Godot-4.7.2%20%7C%204.3-478cbf)](tests/run.py)
 [![Unity](https://img.shields.io/badge/Unity-6000.6.6f1-black)](tests/run.py)
 [![Unreal](https://img.shields.io/badge/Unreal-FBX%20%26%20glTF-0e1128)](tests/run.py)
@@ -39,7 +39,7 @@ Verified on `tests/fixture.blend` (`RigTest`, `13` bones / `12` Bendy Bones) in 
 |---|---|
 | **Blender Extensions** | `v1.0.1` — **Approved & Live** on [extensions.blender.org/add-ons/bbone-to-bones](https://extensions.blender.org/add-ons/bbone-to-bones/) (Min Blender `4.2.0`) |
 | **GitHub Release** | [`v1.0.1`](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.0.1) (`bbone_to_bones-1.0.1.zip` + SHA256) |
-| **Local Validated** | `v1.0.1` (HEAD `3de8126`) — `16` suites / `143` checks on Blender `5.2.0 LTS` (`ALL_GATES_OK`, UI probe IT/EN `flagged=0`, clean install & `0.3.0 -> 1.0.0` upgrade verified) |
+| **Local Validated** | `v1.1.0` — `18` suites / `153` checks on Blender `5.2.0 LTS` (`ALL_GATES_OK`, UI probe IT/EN `flagged=0`, clean install & `bbone_to_bones-1.1.0.zip` validated) |
 
 ## Key Features
 
@@ -49,8 +49,11 @@ Verified on `tests/fixture.blend` (`RigTest`, `13` bones / `12` Bendy Bones) in 
 4. **Multi-Action / NLA Bake & Linear Skin (LBS)**:
    - **All Actions** (`bake_all_actions`): bakes and exports every armature Action and NLA strip, with full support for Blender 4.2 Actions and Blender 5.x Slotted Actions ([`core/bake.py`](core/bake.py)).
    - **Linear Skin (LBS)** (`disable_preserve_volume`): turns off Dual Quaternion `Preserve Volume` on Armature modifiers at export so Blender matches the Linear Blend Skinning used by game engines ([`core/export.py`](core/export.py)).
-5. **5 Engine Export Presets**:
+5. **5 Engine Export Presets + Export Cleanup (v1.1.0)**:
    - Presets: `UNITY` (FBX), `UNITY_GLTF` (`.glb`), `UNREAL` (FBX), `UNREAL_GLTF` (`.glb`), and `GODOT` (`.glb`), exporting deform bones only (`add_leaf_bones=False` by default, `use_connect=False` segment chains).
+   - Optional **Export Clean Names** (`export_clean_names`) and **Flatten Deform** (`flatten_deform_hierarchy`) on `Export Copy` strip `DEF-`/`DEF_` prefixes, sanitize engine-unsafe characters (`<= 63` UTF-8 bytes), and bypass intermediate non-deform parents without altering the original rig.
+6. **Curvature-Adaptive Segment Budget (v1.1.0)**:
+   - Choose `Native / Max` (respecting per-bone `btob_max_segments`), `Adaptive Error` (`Max Curve Err (mm)`), or `Target Total Bones` to reduce segment bone count on straight chains while keeping curved joint accuracy within `< 0.001 m`.
 
 ## What v1.0 Promises
 
@@ -73,7 +76,7 @@ test-enforced guarantees.
 - **`btob.check_rig` is read-only**: it names what is wrong in a converted rig
   in one line and never modifies it, with an explicit path for LOD changes.
 - **Honest numbers**: the test counts quoted in this README come from the gate
-  log (`16 suites, 143 checks` on Blender 5.2), not from estimates.
+  log (`18 suites, 153 checks` on Blender 5.2), not from estimates.
 
 ## Usage (3D Viewport > Sidebar > BBone to Bones)
 
@@ -99,8 +102,8 @@ Run the deterministic headless test suite (builds its own multi-chain B-Bone fix
 blender -b -noaudio --python tests/run.py
 ```
 
-The full gate runs every suite in `tests/` (`16` suites, `143` checks, measured from
-`tools\scripts\run_gates.ps1` on Blender 5.2: `GATE2 totals suites=16 passed=143 failed=0`), the UI probe
+The full gate runs every suite in `tests/` (`18` suites, `153` checks, measured from
+`tools\scripts\run_gates.ps1` on Blender 5.2: `GATE2 totals suites=18 passed=153 failed=0`), the UI probe
 (`UI_SUMMARY ... flagged=0` for both languages) and packaging + clean-install
 validation, closing with `ALL_GATES_OK`:
 

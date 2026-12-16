@@ -63,6 +63,16 @@ SETTINGS_IDENTIFIERS = (
     "export_path",
 )
 
+# Identifiers appended by the 1.1.0 (M3): they come AFTER the frozen 1.0 block
+# and only these may grow the group, in this exact order.
+V110_SETTINGS_IDENTIFIERS = (
+    "export_clean_names",
+    "flatten_deform_hierarchy",
+    "segment_budget_mode",
+    "adaptive_error_mm",
+    "target_total_bones",
+)
+
 # Every registered ``btob.*`` operator bl_idname.
 OPERATOR_IDNAMES = (
     "btob.add_constraints",
@@ -167,19 +177,34 @@ def _fcurve_bone_names():
 
 
 def test_settings_identifiers_frozen():
-    """Every identifier of BBoneToBonesSettings, in definition order."""
+    """The frozen 1.0 block, then the 1.1.0 additions, both in order."""
     mod = _addon_module()
     settings_cls = _ui_module(mod).BBoneToBonesSettings
     actual = tuple(settings_cls.__annotations__.keys())
-    if actual != SETTINGS_IDENTIFIERS:
+    frozen = actual[:len(SETTINGS_IDENTIFIERS)]
+    if frozen != SETTINGS_IDENTIFIERS:
         missing = [name for name in SETTINGS_IDENTIFIERS if name not in actual]
-        added = [name for name in actual if name not in SETTINGS_IDENTIFIERS]
+        added = [name for name in frozen if name not in SETTINGS_IDENTIFIERS]
         raise AssertionError(
-            "identificatori settings cambiati: mancanti={0} nuovi={1}".format(
-                missing, added
+            "1.0 settings identifiers changed: missing={0} added={1} order={2}".format(
+                missing, added, list(frozen)
             )
         )
-    return "contratto settings congelato: {0} identificatori".format(len(actual))
+    added_110 = actual[len(SETTINGS_IDENTIFIERS):]
+    if added_110 != V110_SETTINGS_IDENTIFIERS:
+        missing = [name for name in V110_SETTINGS_IDENTIFIERS if name not in actual]
+        unexpected = [
+            name for name in added_110 if name not in V110_SETTINGS_IDENTIFIERS
+        ]
+        raise AssertionError(
+            "1.1.0 settings identifiers changed: missing={0} unexpected={1} "
+            "order={2} expected={3}".format(
+                missing, unexpected, list(added_110), list(V110_SETTINGS_IDENTIFIERS)
+            )
+        )
+    return "settings contract frozen: {0} 1.0 identifiers + {1} 1.1.0 additions".format(
+        len(SETTINGS_IDENTIFIERS), len(V110_SETTINGS_IDENTIFIERS)
+    )
 
 
 def test_operator_idnames_frozen():

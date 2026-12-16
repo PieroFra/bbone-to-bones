@@ -16,13 +16,29 @@ local space, so the armature space matrix of a segment is
 The head of the segment is that matrix translation; the segment roll is fixed
 with ``EditBone.align_roll`` on the matrix Z axis, so the Z axis of the new
 bone matches the Z axis of the bbone segment.
+
+M3 adds the segment budget: :func:`estimate_chain_curvature_error` measures how
+far a resampled chain drifts from the native bbone curve and
+:func:`resolve_chain_segment_counts` turns that measurement into one segment
+count per chain, using one of :data:`SEGMENT_BUDGET_MODES`.
 """
+
+import math
 
 import bpy
 from mathutils import Matrix
 
 # Upper bound of the manual segment count override (LOD resampling).
 MAX_SEGMENTS_LIMIT = 32
+
+# Segment budget policies of :func:`resolve_chain_segment_counts`.
+NATIVE_OR_CAP = "NATIVE_OR_CAP"  # native bbone_segments, or the manual cap
+ADAPTIVE_ERROR = "ADAPTIVE_ERROR"  # smallest count under the error tolerance
+TARGET_TOTAL_BONES = "TARGET_TOTAL_BONES"  # greedy split of a bone budget
+SEGMENT_BUDGET_MODES = (NATIVE_OR_CAP, ADAPTIVE_ERROR, TARGET_TOTAL_BONES)
+
+# Custom armature-bone property holding a per-bone segment cap.
+BONE_MAX_SEGMENTS_KEY = "btob_max_segments"
 
 
 def resolve_max_segments(max_segments):
@@ -134,7 +150,186 @@ def _segment_matrices(bone, pose_bone, count):
     ]
 
 
-def collect_segment_specs(arm_obj, bone_names=None, deform_only=True, max_segments=0):
+def _point_segment_distance(point, start, end):
+    """Distance between ``point`` and the 3D segment ``start``-``end``.
+
+    A degenerate segment (zero length) falls back to the distance from the
+    ``start`` point, so a chain with coincident heads never divides by zero.
+    """
+    direction = end - start
+    length_sq = direction.length_squared
+    if length_sq <= 1e-18:
+        return (point - start).length
+    factor = (point - start).dot(direction) / length_sq
+    factor = min(max(factor, 0.0), 1.0)
+    closest = start + direction * factor
+    return (point - closest).length
+
+
+def estimate_chain_curvature_error(bone, pose_bone, count):
+    """Worst-case drift, in meters, of ``count`` chords from the bbone curve.
+
+    The native bbone curve is sampled at ``bone.bbone_segments`` rest segment
+    heads plus the bone tail; the chain the conversion would build with
+    ``count`` segments is the polyline through the same number of resampled
+    heads (:func:`resample_frames`) plus the same tail. The returned value is
+    the largest distance between a native curve point and the closest point of
+    that polyline, so ``0.0`` means the resampled chain lies on the curve.
+
+    ``count`` below ``1`` raises ``ValueError``. A chain that is not bendy
+    (``bbone_segments <= 1``) or that keeps its native count returns ``0.0``
+    without touching the bbone segment data.
+    """
+    count = int(count)
+    if count < 1:
+        raise ValueError("count must be >= 1 (got {0})".format(count))
+    native = int(getattr(bone, "bbone_segments", 1))
+    if native <= 1 or count == native:
+        return 0.0
+    try:
+        native_matrices = _segment_matrices(bone, pose_bone, native)
+    except RuntimeError:
+        # Freshly edited ``bbone_segments`` need a depsgraph update before
+        # ``bbone_segment_matrix`` can be queried, otherwise Blender raises
+        # "out of date B-Bone segment data". One retry, then let it propagate.
+        bpy.context.view_layer.update()
+        native_matrices = _segment_matrices(bone, pose_bone, native)
+    tail = bone.tail_local
+    native_pts = [matrix.to_translation() for matrix in native_matrices]
+    native_pts.append(tail.copy())
+    resampled = resample_frames(native_matrices, count, tail_translation=tail)
+    chord_pts = [matrix.to_translation() for matrix in resampled]
+    chord_pts.append(tail.copy())
+    max_err = 0.0
+    for point in native_pts:
+        best = None
+        for start, end in zip(chord_pts[:-1], chord_pts[1:]):
+            distance = _point_segment_distance(point, start, end)
+            if best is None or distance < best:
+                best = distance
+        if best is not None and best > max_err:
+            max_err = best
+    if not math.isfinite(max_err):
+        return 0.0
+    return float(max_err)
+
+
+def resolve_chain_segment_counts(
+    arm_obj,
+    sources,
+    mode=NATIVE_OR_CAP,
+    max_segments=0,
+    max_error_m=0.002,
+    total_bone_budget=60,
+):
+    """Return ``{source: segment count}`` for the chains ``sources``.
+
+    ``mode`` is one of :data:`SEGMENT_BUDGET_MODES` (case-insensitive, ``None``
+    means ``NATIVE_OR_CAP``); anything else raises ``ValueError``. ``sources``
+    are bendy bone names of ``arm_obj``; the per-chain cap is the custom bone
+    property :data:`BONE_MAX_SEGMENTS_KEY` when set, else ``max_segments``
+    (0 = keep the rig value), else ``max(2, bone.bbone_segments)``.
+
+    - ``NATIVE_OR_CAP``: the cap itself, i.e. the native count unless a cap or
+      an override is set;
+    - ``ADAPTIVE_ERROR``: the smallest count whose
+      :func:`estimate_chain_curvature_error` stays within ``max_error_m``,
+      falling back to the cap;
+    - ``TARGET_TOTAL_BONES``: every chain starts at 2 segments and the budget
+      left over after the non-bendy deform bones is handed out one segment at a
+      time to the chain that bends most, so the bone total stays bounded.
+    """
+    mode = str(mode or NATIVE_OR_CAP).upper()
+    if mode not in SEGMENT_BUDGET_MODES:
+        raise ValueError(
+            "segment budget mode must be one of {0} (got {1})".format(
+                ", ".join(SEGMENT_BUDGET_MODES), mode
+            )
+        )
+    override = resolve_max_segments(max_segments)
+    sources = list(sources)
+    bones = arm_obj.data.bones
+    pose = getattr(arm_obj, "pose", None)
+    pose_bones = pose.bones if pose is not None else {}
+
+    def _bone_cap(bone):
+        stored = bone.get(BONE_MAX_SEGMENTS_KEY)
+        if stored is not None and not isinstance(stored, bool):
+            try:
+                value = resolve_max_segments(stored)
+                if value >= 2:
+                    return value
+            except (TypeError, ValueError):
+                pass
+        if override:
+            return override
+        return max(2, int(getattr(bone, "bbone_segments", 1)))
+
+    caps = {source: _bone_cap(bones[source]) for source in sources}
+
+    if mode == NATIVE_OR_CAP:
+        return caps
+
+    if mode == ADAPTIVE_ERROR:
+        tolerance = max(0.0, float(max_error_m))
+        counts = {}
+        for source in sources:
+            cap = caps[source]
+            pose_bone = pose_bones.get(source)
+            if pose_bone is None:
+                counts[source] = cap
+                continue
+            counts[source] = cap
+            for candidate in range(2, cap + 1):
+                error = estimate_chain_curvature_error(
+                    bones[source], pose_bone, candidate
+                )
+                if error <= tolerance:
+                    counts[source] = candidate
+                    break
+        return counts
+
+    # TARGET_TOTAL_BONES: greedy split of the budget, the chain that bends
+    # most inside its current count gets the next segment.
+    counts = {source: min(2, caps[source]) for source in sources}
+    already = set(sources)
+    non_bendy = sum(
+        1
+        for bone in bones
+        if bool(getattr(bone, "use_deform", True)) and bone.name not in already
+    )
+    remaining = int(total_bone_budget) - non_bendy - sum(counts.values())
+    while remaining > 0:
+        best_source = None
+        best_error = 0.0
+        for source in sources:
+            if counts[source] >= caps[source]:
+                continue
+            pose_bone = pose_bones.get(source)
+            if pose_bone is None:
+                continue
+            error = estimate_chain_curvature_error(
+                bones[source], pose_bone, counts[source]
+            )
+            if best_source is None or error > best_error:
+                best_source = source
+                best_error = error
+        if best_source is None or best_error <= 1e-9:
+            break
+        counts[best_source] += 1
+        remaining -= 1
+    return counts
+
+
+def collect_segment_specs(
+    arm_obj,
+    bone_names=None,
+    deform_only=True,
+    max_segments=0,
+    segment_budget_mode=NATIVE_OR_CAP,
+    adaptive_error_mm=2.0,
+    target_total_bones=60,
+):
     """Collect, in object mode, the bones that will replace the bbone chains.
 
     Pure: it reads the armature and returns plain data, it never changes the
@@ -152,12 +347,15 @@ def collect_segment_specs(arm_obj, bone_names=None, deform_only=True, max_segmen
     raise ``ValueError``, names that are not bendy bones are skipped.
     ``deform_only`` skips bones whose ``use_deform`` is off. ``max_segments``
     (0 = keep ``bone.bbone_segments``, 2..32 = uniform resample along the bbone
-    curve) overrides the number of segments of every converted chain; the
-    resampled frames come from :func:`resample_frames` over the native
+    curve) caps the number of segments of every converted chain; the resampled
+    frames come from :func:`resample_frames` over the native
     ``bbone_segment_matrix(rest=True)`` samples, so the chain still starts on
-    the bone head and ends on the bone tail.
+    the bone head and ends on the bone tail. ``segment_budget_mode``,
+    ``adaptive_error_mm`` and ``target_total_bones`` are forwarded to
+    :func:`resolve_chain_segment_counts`, which returns the count of every
+    chain (the default ``NATIVE_OR_CAP`` keeps one segment per native
+    ``bbone_segments`` unless a cap or override is set).
     """
-    override = resolve_max_segments(max_segments)
     bones = arm_obj.data.bones
     if bone_names is None:
         sources = [
@@ -177,12 +375,20 @@ def collect_segment_specs(arm_obj, bone_names=None, deform_only=True, max_segmen
         # "out of date B-Bone segment data".
         bpy.context.view_layer.update()
 
+    counts = resolve_chain_segment_counts(
+        arm_obj,
+        sources,
+        mode=segment_budget_mode,
+        max_segments=max_segments,
+        max_error_m=float(adaptive_error_mm) / 1000.0,
+        total_bone_budget=int(target_total_bones),
+    )
+
     for source in sources:
         bone = bones[source]
         if bone.length <= 1e-9:
             raise ValueError("bone '{0}' has zero length".format(source))
-        count = override if override else int(bone.bbone_segments)
-        last_seg_name = segment_bone_name(source, count - 1)
+        last_seg_name = segment_bone_name(source, counts[source] - 1)
         if len(last_seg_name.encode("utf-8")) > 63:
             raise ValueError(
                 "bone '{0}' name is too long for segment suffix (exceeds 63 bytes)".format(
@@ -191,11 +397,7 @@ def collect_segment_specs(arm_obj, bone_names=None, deform_only=True, max_segmen
             )
 
     last_segment_of = {
-        src: segment_bone_name(
-            src,
-            (override if override else int(bones[src].bbone_segments)) - 1,
-        )
-        for src in sources
+        src: segment_bone_name(src, counts[src] - 1) for src in sources
     }
 
     specs = []
@@ -203,7 +405,7 @@ def collect_segment_specs(arm_obj, bone_names=None, deform_only=True, max_segmen
         bone = bones[source]
         pose_bone = arm_obj.pose.bones[source]
         native = int(bone.bbone_segments)
-        count = override if override else native
+        count = counts[source]
         matrices = _segment_matrices(bone, pose_bone, native)
         if count != native:
             matrices = resample_frames(
@@ -278,6 +480,9 @@ def convert_bbones_to_segments(
     deform_only=True,
     reparent_children=True,
     max_segments=0,
+    segment_budget_mode=NATIVE_OR_CAP,
+    adaptive_error_mm=2.0,
+    target_total_bones=60,
 ):
     """Replace every bendy bone of ``arm_obj`` with a chain of plain bones.
 
@@ -300,9 +505,18 @@ def convert_bbones_to_segments(
     ``max_segments`` resamples every chain uniformly along the bbone curve
     (0 = one segment per ``bone.bbone_segments``); :func:`core.revert.revert_segments_to_bbones`
     stays exact because it counts the segment bones that actually exist.
+    ``segment_budget_mode``, ``adaptive_error_mm`` and ``target_total_bones``
+    pick the segment count per chain through
+    :func:`resolve_chain_segment_counts` (see :func:`collect_segment_specs`).
     """
     specs = collect_segment_specs(
-        arm_obj, bone_names, deform_only=deform_only, max_segments=max_segments
+        arm_obj,
+        bone_names,
+        deform_only=deform_only,
+        max_segments=max_segments,
+        segment_budget_mode=segment_budget_mode,
+        adaptive_error_mm=adaptive_error_mm,
+        target_total_bones=target_total_bones,
     )
     report = {
         "armature": arm_obj.name,
@@ -333,12 +547,10 @@ def convert_bbones_to_segments(
 
     view_layer = bpy.context.view_layer
     previous_active = view_layer.objects.active
-    entered_edit = False
     if arm_obj.mode != "EDIT":
         view_layer.objects.active = arm_obj
         arm_obj.select_set(True)
         bpy.ops.object.mode_set(mode="EDIT")
-        entered_edit = True
         report["mode_changes"] = 1
 
     try:
@@ -385,7 +597,9 @@ def convert_bbones_to_segments(
                     edit_bone.parent = edit_bones[last_segment]
                     report["reparented_children"][edit_bone.name] = last_segment
     finally:
-        if entered_edit:
+        if arm_obj.mode == "EDIT":
+            if view_layer.objects.active != arm_obj:
+                view_layer.objects.active = arm_obj
             bpy.ops.object.mode_set(mode="OBJECT")
             report["mode_changes"] += 1
             if previous_active is not None and previous_active != arm_obj:

@@ -147,7 +147,10 @@ class BTOB_OT_export_copy(bpy.types.Operator):
         arm_obj = _require_armature(self, context)
         if arm_obj is None:
             return {"CANCELLED"}
+        orig_mode = arm_obj.mode
         try:
+            if orig_mode != "OBJECT":
+                bpy.ops.object.mode_set(mode="OBJECT")
             settings = _settings(context)
             raw_path = settings.export_path
             if self.filepath:
@@ -194,12 +197,34 @@ class BTOB_OT_export_copy(bpy.types.Operator):
                     add_leaf_bones=settings.add_leaf_bones,
                     max_influences=settings.max_influences,
                     disable_preserve_vol=settings.disable_preserve_volume,
+                    clean_export_names=bool(
+                        getattr(settings, "export_clean_names", False)
+                    ),
+                    flatten_deform=bool(
+                        getattr(settings, "flatten_deform_hierarchy", False)
+                    ),
+                    segment_budget_mode=str(
+                        getattr(settings, "segment_budget_mode", "NATIVE_OR_CAP")
+                    ),
+                    adaptive_error_mm=float(
+                        getattr(settings, "adaptive_error_mm", 2.0)
+                    ),
+                    target_total_bones=int(
+                        getattr(settings, "target_total_bones", 60)
+                    ),
                     scene=context.scene,
                 )
                 progress.update(1)
         except (ValueError, RuntimeError, AttributeError, TypeError) as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
+        finally:
+            if orig_mode != "OBJECT" and arm_obj.mode != orig_mode:
+                try:
+                    context.view_layer.objects.active = arm_obj
+                    bpy.ops.object.mode_set(mode=orig_mode)
+                except RuntimeError:
+                    pass
         self.report(
             {"INFO"},
             "Exported copy ({0}, {1}) to {2}".format(
