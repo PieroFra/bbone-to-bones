@@ -3,7 +3,7 @@
 [![Blender](https://img.shields.io/badge/Blender-4.2%20LTS%20%7C%205.x-orange)](https://www.blender.org)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue)](LICENSE)
 [![Version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
-[![Tests](https://img.shields.io/badge/Tests-18%20suites%20%2F%20153%20checks-brightgreen)](tools/scripts/run_gates.ps1)
+[![Tests](https://img.shields.io/badge/Tests-18%20suites%20%2F%20157%20checks-brightgreen)](tools/scripts/run_gates.ps1)
 [![Godot](https://img.shields.io/badge/Godot-4.7.2%20%7C%204.3-478cbf)](tests/run.py)
 [![Unity](https://img.shields.io/badge/Unity-6000.6.6f1-black)](tests/run.py)
 [![Unreal](https://img.shields.io/badge/Unreal-FBX%20%26%20glTF-0e1128)](tests/run.py)
@@ -39,7 +39,7 @@ Verified on `tests/fixture.blend` (`RigTest`, `13` bones / `12` Bendy Bones) in 
 |---|---|
 | **Blender Extensions** | `v1.1.0` — **Approved & Live** on [extensions.blender.org/add-ons/bbone-to-bones](https://extensions.blender.org/add-ons/bbone-to-bones/) (Min Blender `4.2.0`) |
 | **GitHub Release** | [`v1.1.0`](https://github.com/PieroFra/bbone-to-bones/releases/tag/v1.1.0) (`bbone_to_bones-1.1.0.zip` + SHA256) |
-| **Local Validated** | `v1.1.0` — `18` suites / `153` checks on Blender `5.2.0 LTS` (`ALL_GATES_OK`, UI probe IT/EN `flagged=0`, clean install & `bbone_to_bones-1.1.0.zip` validated) |
+| **Local Validated** | `v1.1.0` — `18` suites / `157` checks on Blender `5.2.0 LTS` (`ALL_GATES_OK`, UI probe IT/EN `flagged=0`, clean install & `bbone_to_bones-1.1.0.zip` validated) |
 
 ## Key Features
 
@@ -76,7 +76,7 @@ test-enforced guarantees.
 - **`btob.check_rig` is read-only**: it names what is wrong in a converted rig
   in one line and never modifies it, with an explicit path for LOD changes.
 - **Honest numbers**: the test counts quoted in this README come from the gate
-  log (`18 suites, 153 checks` on Blender 5.2), not from estimates.
+  log (`18 suites, 157 checks` on Blender 5.2), not from estimates.
 
 ## Usage (3D Viewport > Sidebar > BBone to Bones)
 
@@ -102,8 +102,8 @@ Run the deterministic headless test suite (builds its own multi-chain B-Bone fix
 blender -b -noaudio --python tests/run.py
 ```
 
-The full gate runs every suite in `tests/` (`18` suites, `153` checks, measured from
-`tools\scripts\run_gates.ps1` on Blender 5.2: `GATE2 totals suites=18 passed=153 failed=0`), the UI probe
+The full gate runs every suite in `tests/` (`18` suites, `157` checks, measured from
+`tools\scripts\run_gates.ps1` on Blender 5.2: `GATE2 totals suites=18 passed=157 failed=0`), the UI probe
 (`UI_SUMMARY ... flagged=0` for both languages) and packaging + clean-install
 validation, closing with `ALL_GATES_OK`:
 
